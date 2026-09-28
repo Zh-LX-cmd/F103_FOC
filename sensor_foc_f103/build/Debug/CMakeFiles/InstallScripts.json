@@ -1,0 +1,8 @@
+{
+	"InstallScripts" : 
+	[
+		"D:/dev/FOC/F103_FOC/sensor_foc_f103/build/Debug/cmake_install.cmake",
+		"D:/dev/FOC/F103_FOC/sensor_foc_f103/build/Debug/cmake/stm32cubemx/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

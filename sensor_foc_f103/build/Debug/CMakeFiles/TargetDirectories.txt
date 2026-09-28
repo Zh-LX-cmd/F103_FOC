@@ -1,0 +1,6 @@
+D:/dev/FOC/F103_FOC/sensor_foc_f103/build/Debug/CMakeFiles/sensor_foc_f103.dir
+D:/dev/FOC/F103_FOC/sensor_foc_f103/build/Debug/CMakeFiles/edit_cache.dir
+D:/dev/FOC/F103_FOC/sensor_foc_f103/build/Debug/CMakeFiles/rebuild_cache.dir
+D:/dev/FOC/F103_FOC/sensor_foc_f103/build/Debug/cmake/stm32cubemx/CMakeFiles/STM32_Drivers.dir
+D:/dev/FOC/F103_FOC/sensor_foc_f103/build/Debug/cmake/stm32cubemx/CMakeFiles/edit_cache.dir
+D:/dev/FOC/F103_FOC/sensor_foc_f103/build/Debug/cmake/stm32cubemx/CMakeFiles/rebuild_cache.dir
