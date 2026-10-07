@@ -22,17 +22,23 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <math.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
+typedef struct duty
+{
+    float d_u;
+    float d_v;
+    float d_w;
+} duty_t;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define PI 3.14159265358979323846
+#define deg_to_rad(deg) ((PI) * (deg / 180.0))
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -49,12 +55,41 @@
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
-
+duty_t svpwm(float theta , float s );
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/**
+ * @brief 极坐标系下的svpwm
+ *
+ * @param theta 目标磁矢量角度 单位rad 范围[0, 2*PI]
+ * @param s 目标磁矢量强度 范围[0, 1]
+ * @return duty_t 三相桥臂占空比
+ */
+duty_t svpwm(float theta , float s )
+{
+    duty_t duty;
+    const float rad60 = deg_to_rad(60.0f);
+    const int v[6][3] = {
+        {1, 0, 0},     
+        {1, 1, 0},
+        {0, 1, 0},
+        {0, 1, 1},
+        {0, 0, 1},
+        {1, 0, 1}
+    };
+    int sector = 1 + theta / rad60;    //第几个扇区
+    float t_m = s * sinf(sector * rad60 - theta) ;         //作用时间比例
+    float t_n = s * sinf(theta - (sector - 1) * rad60);  
+    float t_0 = 1 - t_m - t_n;
+    
+    duty.d_u = (t_m * v[sector - 1][0] + t_n * v[sector % 6][0] + t_0 / 2);    //加一个公共偏置 满足中心对称 
+    duty.d_v = (t_m * v[sector - 1][1] + t_n * v[sector % 6][1] + t_0 / 2);    //如果加一个t0会导致所有相占空比都要抬高 3项同时高电压的时间变多 111变多t0不变 000变小
+    duty.d_w = (t_m * v[sector - 1][2] + t_n * v[sector % 6][2] + t_0 / 2);
 
+    return duty;
+}
 /* USER CODE END 0 */
 
 /**
@@ -95,8 +130,12 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-    count++;
-    HAL_Delay(1);
+    for (float angle = 0 ; angle < 360 ; angle += 1)
+    {
+      duty_t duty = svpwm(deg_to_rad(fmodf(angle + 90, 360)),1);
+      HAL_Delay(1);
+    }
+   
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
