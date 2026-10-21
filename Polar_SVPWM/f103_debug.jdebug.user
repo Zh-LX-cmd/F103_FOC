@@ -4,8 +4,8 @@ GraphedExpression="count", DisplayFormat=DISPLAY_FORMAT_DEC, Color=#e56a6f, Show
 GraphedExpression="(duty).d_u", Color=#35792b
 GraphedExpression="(duty).d_v", Color=#769dda
 GraphedExpression="(duty).d_w", Color=#b14f0d
-OpenDocument="stm32f1xx_hal.c", FilePath="D:/dev/FOC/F103_FOC/sensor_foc_f103/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal.c", Line=373
-OpenDocument="main.c", FilePath="D:/dev/FOC/F103_FOC/sensor_foc_f103/Core/Src/main.c", Line=116
+OpenDocument="stm32f1xx_hal.c", FilePath="D:/dev/FOC/F103_FOC/Polar_SVPWM/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal.c", Line=373
+OpenDocument="main.c", FilePath="D:/dev/FOC/F103_FOC/Polar_SVPWM/Core/Src/main.c", Line=116
 OpenToolbar="Debug", Floating=0, x=0, y=0
 OpenWindow="Call Stack", DockArea=RIGHT, x=0, y=0, w=459, h=349, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
 OpenWindow="Source Files", DockArea=LEFT, x=0, y=0, w=725, h=690, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0

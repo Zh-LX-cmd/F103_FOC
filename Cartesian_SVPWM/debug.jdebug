@@ -4,8 +4,8 @@
 *                         www.segger.com                             *
 **********************************************************************
 
-File          : D:/dev/FOC/F103_FOC/sensor_foc_f103/f103_debug.jdebug
-Created       : 28 Sep 2026 19:42
+File          : D:/dev/FOC/F103_FOC/Cartesian_SVPWM/debug.jdebug
+Created       : 7 Oct 2026 18:02
 Ozone Version : V3.38g
 */
 
@@ -22,8 +22,8 @@ void OnProjectLoad (void) {
   //
   // Dialog-generated settings
   //
-  Project.AddPathSubstitute ("D:/dev/FOC/F103_FOC/sensor_foc_f103", "$(ProjectDir)");
-  Project.AddPathSubstitute ("d:/dev/foc/f103_foc/sensor_foc_f103", "$(ProjectDir)");
+  Project.AddPathSubstitute ("D:/dev/FOC/F103_FOC/Cartesian_SVPWM", "$(ProjectDir)");
+  Project.AddPathSubstitute ("d:/dev/foc/f103_foc/cartesian_svpwm", "$(ProjectDir)");
   Project.SetDevice ("STM32F103C8");
   Project.SetHostIF ("USB", "");
   Project.SetTargetIF ("SWD");
@@ -33,7 +33,7 @@ void OnProjectLoad (void) {
   //
   // User settings
   //
-  File.Open ("$(ProjectDir)/build/Debug/sensor_foc_f103.elf");
+  File.Open ("$(ProjectDir)/build/Debug/CartSVPWM.elf");
 }
 
 /*********************************************************************

@@ -1,6 +1,103 @@
 # F103_FOC
 用于学习FOC相关知识 使用F103C8T6
 
+## Clarke 变换
+
+![Clarke 变换示意图](picture/Clark变换.png)
+
+Clarke 变换是一种坐标变换，它将三相静止坐标系中的分量
+$(u,v,w)$，投影到两相正交静止坐标系 $(\alpha,\beta)$ 中。
+图中 $\alpha$ 轴与 $u$ 轴重合，$v$ 轴和 $w$ 轴分别与 $u$ 轴相差
+$120^\circ$。三相分量投影到相互垂直的 $\alpha$ 轴和 $\beta$ 轴后，
+可以用两个正交分量表示原来的三相合成空间矢量。
+
+经过 Clarke 变换后，三相交流量被转换为 $\alpha\beta$ 坐标系中的两相交流量。
+在三相平衡且不含零序分量时，三相量满足：
+
+$$
+x_u+x_v+x_w=0
+$$
+
+因此只需要两个独立分量就能完整表示三相系统。Clarke 变换通常是 FOC
+坐标变换的第一步，其输出会继续送入 Park 变换。
+
+### Clarke 变换矩阵形式
+
+按照图片中的几何投影定义，将 $uvw$ 坐标系中的分量变换到
+$\alpha\beta$ 坐标系：
+
+$$
+\begin{bmatrix}
+x_\alpha \\
+x_\beta
+\end{bmatrix}
+=
+\begin{bmatrix}
+1 & -\dfrac{1}{2} & -\dfrac{1}{2} \\
+0 & \dfrac{\sqrt{3}}{2} & -\dfrac{\sqrt{3}}{2}
+\end{bmatrix}
+\begin{bmatrix}
+x_u \\
+x_v \\
+x_w
+\end{bmatrix}
+$$
+
+展开后为：
+
+$$
+\begin{aligned}
+x_\alpha
+&=x_u-x_v\cos60^\circ-x_w\cos60^\circ \\
+&=x_u-\frac{1}{2}x_v-\frac{1}{2}x_w, \\
+x_\beta
+&=x_v\cos30^\circ-x_w\cos30^\circ \\
+&=\frac{\sqrt{3}}{2}(x_v-x_w).
+\end{aligned}
+$$
+
+其中 $x$ 可以表示电流、电压或磁链等空间矢量。图片中的
+$I_u,I_v,I_w$ 代入上式后，得到的就是 $I_\alpha,I_\beta$。
+
+### 逆 Clarke 变换矩阵形式
+
+由于两个分量不能唯一还原任意三个分量，逆变换需要假设三相平衡，
+即 $x_u+x_v+x_w=0$。在此条件下，按照图片采用的未归一化定义，
+逆 Clarke 变换为：
+
+$$
+\begin{bmatrix}
+x_u \\
+x_v \\
+x_w
+\end{bmatrix}
+=
+\begin{bmatrix}
+\dfrac{2}{3} & 0 \\
+-\dfrac{1}{3} & \dfrac{1}{\sqrt{3}} \\
+-\dfrac{1}{3} & -\dfrac{1}{\sqrt{3}}
+\end{bmatrix}
+\begin{bmatrix}
+x_\alpha \\
+x_\beta
+\end{bmatrix}
+$$
+
+展开后为：
+
+$$
+\begin{aligned}
+x_u &= \frac{2}{3}x_\alpha, \\
+x_v &= -\frac{1}{3}x_\alpha+\frac{1}{\sqrt{3}}x_\beta, \\
+x_w &= -\frac{1}{3}x_\alpha-\frac{1}{\sqrt{3}}x_\beta.
+\end{aligned}
+$$
+
+图片中的 Clarke 变换是直接进行几何投影，因此没有在正变换矩阵前乘
+$2/3$。部分资料会采用等幅值形式，在整个正变换矩阵前乘 $2/3$，使三相
+平衡时 $x_\alpha=x_u$；此时对应的逆变换系数也会改变。实现时应保证正、
+逆变换使用同一套归一化约定，不能混用。
+
 ## Park 变换
 
 ![Park 变换示意图](picture/park变换.png)
