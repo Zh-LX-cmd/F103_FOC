@@ -26,7 +26,9 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "mt6701.h"
+#include "foc.h"
+#include "user_math.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,7 +49,14 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+typedef struct duty
+{
+    float d_u;
+    float d_v;
+    float d_w;
+} duty_t;
 
+duty_t motor_duty = {0.0f, 0.0f, 0.0f}; //电机三相占空比
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -97,6 +106,8 @@ int main(void)
   MX_TIM1_Init();
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
+  PWM_Init();  // 启动 TIM1 CH1、CH2、CH3
+  MT6701_StartRead();
 
   /* USER CODE END 2 */
 
@@ -104,8 +115,15 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* USER CODE END WHILE */
 
+    for (size_t i = 0; i < 360; i += 1)
+    {
+      
+      SVPWM_Calc(deg2rad(i), 0, 0.5f, &motor_duty.d_u, &motor_duty.d_v, &motor_duty.d_w);
+      Set_PWM_Duty(motor_duty.d_u, motor_duty.d_v, motor_duty.d_w);
+      HAL_Delay(2);
+    }
+    /* USER CODE END WHILE */ 
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
