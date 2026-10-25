@@ -21,6 +21,7 @@ class MT6701_c
         volatile float encoder_angle;
         volatile MT6701_SPI_ErrorStatus_t mt6701_spi_error_status;
         static MT6701_c* GetInstance(); 
+        void MT6701_Init();
     private:
         MT6701_c();                 //私有化构造函数
         ~MT6701_c();

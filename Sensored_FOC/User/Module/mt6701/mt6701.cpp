@@ -92,21 +92,10 @@ void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
     }
 
 
-/* ===================== C 接口封装 (extern "C") ===================== */
-/* 让 main.c 这类纯 C 文件能调用，内部转发到 C++ 单例 */
-extern "C" {
 
-    float MT6701_GetAngle(void)
-    {
-        return MT6701_c::GetInstance()->encoder_angle;
-    }
 
-    uint8_t *MT6701_GetRxBuffer(void)
-    {
-        return MT6701_c::GetInstance()->mt6701_rx_data;
-    }
-
-    void MT6701_StartRead(void)
+    
+    void MT6701_c::MT6701_Init(void)
     {
         HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_RESET);
         uint8_t *rx = MT6701_c::GetInstance()->mt6701_rx_data;
@@ -114,7 +103,3 @@ extern "C" {
         HAL_Delay(10);//延时一会，让角度变量被赋值，不然角度会是0
     }
 
-}
-
-
-/* USER CODE END 1 */

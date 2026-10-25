@@ -4,28 +4,7 @@
 #include "user_math.h"
 #include <stdbool.h>
 
-/* ---------------------------------------------------PWM相关函数------------------------------------------------------*/
-void PWM_Init(void)
-{
-    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
-    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
-    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
-}
 
-
-void Set_PWM_Duty(float d_u, float d_v, float d_w)
-{
-    d_u = user_val_limit(d_u, 0.0f, 0.9);   //限制占空比小于0.9，给后续ADC采样提供稳定电流时段
-    d_v = user_val_limit(d_v, 0.0f, 0.9);
-    d_w = user_val_limit(d_w, 0.0f, 0.9);
-    __disable_irq();                        //关闭中断 防止三相占空比更新不同步
-    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, d_u * htim1.Instance->ARR);
-    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_2, d_v * htim1.Instance->ARR);
-    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_3, d_w * htim1.Instance->ARR);
-    __enable_irq();
-}
-
-/* ---------------------------------------------------PWM相关函数------------------------------------------------------*/
 
 void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
 {

@@ -74,8 +74,12 @@ endfunction()
 # 自己的文件加这里（TASK)
 # ==============================
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/motor)
+USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/motor/motor_hardware)
+USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/motor/motor_software)
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/mt6701)
-USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/math)
+USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Algorithm/math)
+USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Algorithm/filter)
+USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Algorithm/foc)
 
 
 
