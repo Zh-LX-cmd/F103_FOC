@@ -4,12 +4,12 @@
 
 /************数学计算宏定义**********/
 #ifndef PI
-#define PI 3.14159265358979
+#define PI 3.14159265358979323846f
 #endif
-#define SQRT3 1.73205080756887729353
-#define rad2rpm 60.0f / (2.0f * PI)    //弧度每秒转RPM
-#define deg2rad(a) (PI * (a) / 180)
-#define rad2deg(a) (180 * (a) / PI)
+#define SQRT3 1.73205080756887729353f
+#define rad2rpm (60.0f / (2.0f * PI)) // rad/s 转 RPM
+#define deg2rad(a) ((a) * (PI / 180.0f))
+#define rad2deg(a) ((a) * (180.0f / PI))
 
 
 #define rad60 deg2rad(60)

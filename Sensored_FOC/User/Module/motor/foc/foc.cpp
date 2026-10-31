@@ -1,5 +1,5 @@
-#include "tim.h"
-#include "foc.h"
+#include <math.h>
+#include "foc.hpp"
 #include "arm_math.h"
 #include "user_math.h"
 #include <stdbool.h>
@@ -8,8 +8,8 @@
 
 void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
 {
-    d = user_val_limit(d, -1.0f, 1.0f);    //限制d轴电流在-1~1之间
-    q = user_val_limit(q, -1.0f, 1.0f);    //限制q轴电流在-1~1之间
+    d = user_val_limit(d, -1.0f, 1.0f);    // 归一化 d 轴调制指令，无量纲
+    q = user_val_limit(q, -1.0f, 1.0f);    // 归一化 q 轴调制指令，无量纲
     //六个扇区向量
     const int v[6][3] = {{1, 0, 0},   
                          {1, 1, 0}, 
@@ -23,7 +23,7 @@ void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
     float cos_phi = arm_cos_f32(phi);
     float alpha = 0;
     float beta = 0;
-    //反帕克变换，将d轴和q轴电流转换为α轴和β轴电流 
+    // 反 Park 变换：将 dq 调制指令转换到静止 αβ 坐标系，phi 单位 rad
     /*
         alpha = d * cos_phi - q * sin_phi;
         beta  = d * sin_phi + q * cos_phi;
@@ -31,7 +31,7 @@ void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
     arm_inv_park_f32(d, q, &alpha, &beta, sin_phi, cos_phi);
 
     bool A = beta > 0;
-    bool B = fabs(beta) > SQRT3 * fabs(alpha);
+    bool B = fabsf(beta) > SQRT3 * fabsf(alpha);
     bool C = alpha > 0;
 
     int K = 4 * A + 2 * B + C;
@@ -46,3 +46,6 @@ void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
     *d_w = t_m * v[sector - 1][2] + t_n * v[sector % 6][2] + t_0 / 2;
 
 }
+
+
+

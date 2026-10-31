@@ -8,6 +8,7 @@
  #include "adc.h"
  #include "motor_hardware.hpp"
  #include "motor_software.hpp"
+ #include "config.h"
  #include "user_math.h"
 
 
@@ -20,6 +21,10 @@ uint32_t count = 0;
     if (htim->Instance == TIM3)
     {
         Motor_c* instance = Motor_c::GetInstance();
+        if (!instance->IsReady())
+        {
+            return;
+        }
         instance->CalcSpeed();
         count++;
     
@@ -27,31 +32,89 @@ uint32_t count = 0;
 }
 
 
-/**
- * @brief 封装定时器3的中断
- */
-void Speed_Init()
+void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
-    HAL_TIM_Base_Start_IT(&htim3);
+  if (hadc->Instance == ADC1)
+  {
+    Motor_c* instance = Motor_c::GetInstance();
+    if (!instance->IsReady())
+    {
+        return; // 初始化和零点校准期间不执行闭环，不覆盖对齐占空比
+    }
+    float u_1 = ADC_REFERENCE_VOLT * ((float)HAL_ADCEx_InjectedGetValue(&hadc1, ADC_INJECTED_RANK_1) / ((1 << ADC_BITS) - 1) - 0.5f);
+    float u_2 = ADC_REFERENCE_VOLT * ((float)HAL_ADCEx_InjectedGetValue(&hadc2, ADC_INJECTED_RANK_1) / ((1 << ADC_BITS) - 1) - 0.5f);
+    float i_1= u_1 / R_SHUNT / OP_GAIN;
+    float i_2 = u_2 / R_SHUNT / OP_GAIN;
+    instance->Update_Rotor_Angle();
+    instance->CalcCurrent(i_1,i_2);
+    instance->Select_Ctrl_Type();
+  }
 }
 
 
-void Current_Sample_Init()
+
+/**
+ * @brief 封装定时器3的中断
+ */
+bool Speed_Init()
 {
-    HAL_ADCEx_Calibration_Start(&hadc1);
-    HAL_ADCEx_Calibration_Start(&hadc2);
-    HAL_ADCEx_InjectedStart_IT(&hadc1);
-    HAL_ADCEx_InjectedStart(&hadc2);
+    __HAL_TIM_CLEAR_FLAG(&htim3, TIM_FLAG_UPDATE);
+    return HAL_TIM_Base_Start_IT(&htim3) == HAL_OK;
+}
+
+/**
+ * @brief adc初始化 用于电流采样
+ */
+bool Current_Sample_Init()
+{
+    if (HAL_ADCEx_Calibration_Start(&hadc1) != HAL_OK ||
+        HAL_ADCEx_Calibration_Start(&hadc2) != HAL_OK)
+    {
+        return false;
+    }
+    // 双 ADC 同步模式先准备从 ADC，再启用主 ADC 的触发和完成中断。
+    if (HAL_ADCEx_InjectedStart(&hadc2) != HAL_OK)
+    {
+        return false;
+    }
+    return HAL_ADCEx_InjectedStart_IT(&hadc1) == HAL_OK;
+}
+
+void Motor_Init_Stop()
+{
+    HAL_TIM_Base_Stop_IT(&htim3);
+    HAL_ADCEx_InjectedStop_IT(&hadc1);
+    HAL_ADCEx_InjectedStop(&hadc2);
+    Set_PWM_Duty(0.0f, 0.0f, 0.0f);
+    HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_1);
+    HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_2);
+    HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_3);
+}
+
+/**
+ * @brief 获取电机零点对应的角度 
+ */
+
+float Get_Zero_Angle(const volatile float *encoder_angle)
+{   
+    float rotor_zero_angle = 0.0f ;
+    Set_PWM_Duty(0.5, 0, 0);              // 生成SVPWM模型中的基础矢量1，即对应转子零度位置
+    HAL_Delay(400);                              // 保持一会，转子吸引过来需要时间
+    rotor_zero_angle = *encoder_angle;
+    Set_PWM_Duty(0, 0, 0);                // 松开电机
+    HAL_Delay(10);
+    return rotor_zero_angle;
 }
 
 
 
 /* ---------------------------------------------------PWM相关函数------------------------------------------------------*/
-void PWM_Init(void)
+bool PWM_Init(void)
 {
-    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
-    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
-    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
+    Set_PWM_Duty(0.0f, 0.0f, 0.0f);
+    return HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) == HAL_OK &&
+           HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2) == HAL_OK &&
+           HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3) == HAL_OK;
 }
 
 

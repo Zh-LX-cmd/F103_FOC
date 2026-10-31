@@ -36,8 +36,7 @@ set(CMAKE_COLOR_DIAGNOSTICS ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 
 
-# Remove warning
-add_compile_options(-w)
+# Keep compiler warnings visible; the GCC toolchain enables -Wall.
 
 # Core project settings
 project(${CMAKE_PROJECT_NAME})
@@ -57,7 +56,7 @@ add_subdirectory(cmake/stm32cubemx)
 # 包含dir以下后缀文件定义函数
 # ==============================
 function(USER_ADD_DIR dir)
-    file(GLOB USER_SOURCE
+    file(GLOB USER_SOURCE CONFIGURE_DEPENDS
             ${dir}/*.h
             ${dir}/*.c
             ${dir}/*.S
@@ -76,10 +75,11 @@ endfunction()
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/motor)
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/motor/motor_hardware)
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/motor/motor_software)
+USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/motor/foc)
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/mt6701)
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Algorithm/math)
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Algorithm/filter)
-USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Algorithm/foc)
+
 
 
 

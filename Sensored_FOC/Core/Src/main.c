@@ -27,7 +27,6 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "motor_software.h"
-#include "foc.h"
 #include "user_math.h"
 
 /* USER CODE END Includes */
@@ -108,12 +107,6 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-
-    for (uint16_t i = 0; i < 360; i += 1)
-    {
-      Motor_Loop((float)i);
-      HAL_Delay(1);
-    }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

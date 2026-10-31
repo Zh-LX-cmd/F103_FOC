@@ -1,7 +1,38 @@
 
 #include "spi.h"
-#include "arm_math.h"
+#include "config.h"
+#include "user_math.h"
 #include "mt6701.hpp"
+
+// MT6701 的 18 位角度/状态字段 CRC6，多项式 x^6 + x + 1，与原版一致。
+static uint8_t MT6701_CalculateCRC(uint32_t data)
+{
+    uint8_t crc = 0;
+    for (int bit_index = 17; bit_index >= 0; --bit_index)
+    {
+        const uint8_t bit = (data >> bit_index) & 1U;
+        crc <<= 1;
+        if ((crc >> 6) ^ bit)
+        {
+            crc ^= 0x43U;
+        }
+        crc &= 0x3FU;
+    }
+    return crc;
+}
+
+static bool MT6701_StartRead(MT6701_c *encoder)
+{
+    HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_RESET);
+    if (HAL_SPI_TransmitReceive_DMA(&hspi1, encoder->mt6701_rx_data,
+                                   encoder->mt6701_rx_data, 3) != HAL_OK)
+    {
+        encoder->dma_start_error_count = encoder->dma_start_error_count + 1U;
+        HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_SET);
+        return false;
+    }
+    return true;
+}
 
 /* 回调函数---------------------------------------------------------------------------------------------------------*/
 /**
@@ -17,11 +48,23 @@ void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
     MT6701_c* mt6701 = MT6701_c::GetInstance();
 
     HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_SET);    //关闭片选
-    int angle_raw = (mt6701->mt6701_rx_data[1] >> 2) | (mt6701->mt6701_rx_data[0] << 6);
-    mt6701->encoder_angle = 2 * 3.1415926 * angle_raw / ((1 << 14) - 1);
-    HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_RESET);     //开启片选
+    const uint32_t frame = (static_cast<uint32_t>(mt6701->mt6701_rx_data[0]) << 16)
+                         | (static_cast<uint32_t>(mt6701->mt6701_rx_data[1]) << 8)
+                         | mt6701->mt6701_rx_data[2];
+    if (MT6701_CalculateCRC(frame >> 6) == (frame & 0x3FU))
+    {
+        const uint32_t angle_raw = frame >> 10;
+        mt6701->encoder_angle = (2.0f * PI / 16384.0f) * angle_raw;
+        mt6701->last_valid_tick_ms = HAL_GetTick();
+        mt6701->valid_frame_count = mt6701->valid_frame_count + 1U;
+        mt6701->angle_valid = true;
+    }
+    else
+    {
+        mt6701->crc_error_count = mt6701->crc_error_count + 1U;
+    }
 
-    HAL_SPI_TransmitReceive_DMA(&hspi1, mt6701->mt6701_rx_data, mt6701->mt6701_rx_data, 3);  //读取下一次角度
+    MT6701_StartRead(mt6701); // 错帧不更新角度，继续接收下一帧
     return;
   }
 }
@@ -51,8 +94,7 @@ void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
     mt6701->mt6701_spi_error_status.dma = (error_code & HAL_SPI_ERROR_DMA) ? 1U : 0U;
 
     HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_RESET);
-    HAL_SPI_TransmitReceive_DMA(&hspi1, mt6701->mt6701_rx_data, mt6701->mt6701_rx_data, 3);
+    MT6701_StartRead(mt6701);
   }
   return;
 }
@@ -95,11 +137,28 @@ void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
 
 
     
-    void MT6701_c::MT6701_Init(void)
+    bool MT6701_c::HasFreshAngle(uint32_t max_age_ms) const
     {
-        HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_RESET);
-        uint8_t *rx = MT6701_c::GetInstance()->mt6701_rx_data;
-        HAL_SPI_TransmitReceive_DMA(&hspi1, rx, rx, 3);
-        HAL_Delay(10);//延时一会，让角度变量被赋值，不然角度会是0
+        const uint32_t sample_tick = last_valid_tick_ms;
+        return angle_valid && HAL_GetTick() - sample_tick <= max_age_ms;
+    }
+
+    bool MT6701_c::MT6701_Init(void)
+    {
+        angle_valid = false;
+        if (!MT6701_StartRead(this))
+        {
+            return false;
+        }
+        const uint32_t start_tick = HAL_GetTick();
+        while (!angle_valid)
+        {
+            if (HAL_GetTick() - start_tick >= encoder_init_timeout_ms)
+            {
+                return false;
+            }
+            HAL_Delay(1);
+        }
+        return true;
     }
 
