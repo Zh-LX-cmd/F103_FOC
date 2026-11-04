@@ -3,6 +3,7 @@
 #include "config.h"
 #include "user_math.h"
 #include "mt6701.hpp"
+#include "../dwt/dwt_timer.hpp"
 
 // MT6701 的 18 位角度/状态字段 CRC6，多项式 x^6 + x + 1，与原版一致。
 static uint8_t MT6701_CalculateCRC(uint32_t data)
@@ -21,34 +22,31 @@ static uint8_t MT6701_CalculateCRC(uint32_t data)
     return crc;
 }
 
-static bool MT6701_StartRead(MT6701_c *encoder)
+void MT6701_c::StartRead()
 {
+    // 上一帧未结束时跳过本次触发，不能重新操作正在传输的片选和缓冲区。
+    if (hspi1.State != HAL_SPI_STATE_READY) return;
     HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_RESET);
-    if (HAL_SPI_TransmitReceive_DMA(&hspi1, encoder->mt6701_rx_data,
-                                   encoder->mt6701_rx_data, 3) != HAL_OK)
-    {
-        encoder->dma_start_error_count = encoder->dma_start_error_count + 1U;
+    if (HAL_SPI_TransmitReceive_DMA(&hspi1, mt6701_rx_data, mt6701_rx_data, 3) != HAL_OK)
         HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_SET);
-        return false;
-    }
-    return true;
 }
 
 /* 回调函数---------------------------------------------------------------------------------------------------------*/
 /**
  * @brief SPI传输完成回调函数
  * @param hspi SPI句柄
- * @note 该函数在SPI传输完成后被调用，用于处理接收到的数据并启动下一次传输。
+ * @note 只解析本帧，下一次读取由 TIM3 定时启动。
  */
 
 void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
 {
+  DwtTimerScope timer(spi_callback_timing);
   if (hspi->Instance == SPI1)
   {
     MT6701_c* mt6701 = MT6701_c::GetInstance();
 
     HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_SET);    //关闭片选
-    const uint32_t frame = (static_cast<uint32_t>(mt6701->mt6701_rx_data[0]) << 16)
+const uint32_t frame = (static_cast<uint32_t>(mt6701->mt6701_rx_data[0]) << 16)
                          | (static_cast<uint32_t>(mt6701->mt6701_rx_data[1]) << 8)
                          | mt6701->mt6701_rx_data[2];
     if (MT6701_CalculateCRC(frame >> 6) == (frame & 0x3FU))
@@ -57,14 +55,13 @@ void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
         mt6701->encoder_angle = (2.0f * PI / 16384.0f) * angle_raw;
         mt6701->last_valid_tick_ms = HAL_GetTick();
         mt6701->valid_frame_count = mt6701->valid_frame_count + 1U;
-        mt6701->angle_valid = true;
+        mt6701->angle_valid = true;     
     }
     else
     {
         mt6701->crc_error_count = mt6701->crc_error_count + 1U;
     }
 
-    MT6701_StartRead(mt6701); // 错帧不更新角度，继续接收下一帧
     return;
   }
 }
@@ -72,7 +69,7 @@ void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
 /**
  * @brief SPI错误回调函数
  * @param hspi SPI句柄
- * @note 该函数在SPI传输发生错误时被调用，用于处理错误状态并尝试重新启动传输。
+ * @note 记录错误并释放片选，等待下一次 TIM3 触发，不立即续传。
  */
 
 void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
@@ -94,7 +91,6 @@ void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
     mt6701->mt6701_spi_error_status.dma = (error_code & HAL_SPI_ERROR_DMA) ? 1U : 0U;
 
     HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_SET);
-    MT6701_StartRead(mt6701);
   }
   return;
 }
@@ -137,26 +133,20 @@ void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
 
 
     
-    bool MT6701_c::HasFreshAngle(uint32_t max_age_ms) const
-    {
-        const uint32_t sample_tick = last_valid_tick_ms;
-        return angle_valid && HAL_GetTick() - sample_tick <= max_age_ms;
-    }
+    
+
+    
+
+    
 
     bool MT6701_c::MT6701_Init(void)
     {
         angle_valid = false;
-        if (!MT6701_StartRead(this))
-        {
-            return false;
-        }
+        // TIM3 已在 Motor_Init 中启动，初始化和对齐期间也会定时读取。
         const uint32_t start_tick = HAL_GetTick();
         while (!angle_valid)
         {
-            if (HAL_GetTick() - start_tick >= encoder_init_timeout_ms)
-            {
-                return false;
-            }
+            if (HAL_GetTick() - start_tick >= encoder_init_timeout_ms) return false;
             HAL_Delay(1);
         }
         return true;

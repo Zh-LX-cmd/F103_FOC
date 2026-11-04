@@ -79,6 +79,7 @@ USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/motor/foc)
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Module/mt6701)
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Algorithm/math)
 USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Algorithm/filter)
+USER_ADD_DIR(${CMAKE_SOURCE_DIR}/User/Algorithm/PID)
 
 
 

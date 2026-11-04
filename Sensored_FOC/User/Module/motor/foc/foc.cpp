@@ -37,8 +37,12 @@ void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
     int K = 4 * A + 2 * B + C;
     int sector = K_to_sector[K];  //扇区
 
-    float t_m = arm_sin_f32(sector * rad60) * alpha - arm_cos_f32(sector * rad60) * beta;                  // 公式：alpha * sin(sector * 60°) - beta * cos(sector * 60°)
-    float t_n = beta * arm_cos_f32(sector * rad60 - rad60) - alpha * arm_sin_f32(sector * rad60 - rad60);  // 公式：beta * cos(sector * 60° - 60°) - alpha * sin(sector * 60° - 60°)
+    // 下标 0～6 对应 0°～360°，替代每周期四次固定扇区角的三角函数计算。
+    static const float sin_sector[7] = {0.0f, 0.8660254037844386f, 0.8660254037844386f,
+                                      0.0f, -0.8660254037844386f, -0.8660254037844386f, 0.0f};
+    static const float cos_sector[7] = {1.0f, 0.5f, -0.5f, -1.0f, -0.5f, 0.5f, 1.0f};
+    float t_m = sin_sector[sector] * alpha - cos_sector[sector] * beta;
+    float t_n = beta * cos_sector[sector - 1] - alpha * sin_sector[sector - 1];
     float t_0 = 1 - t_m - t_n;  // 公式：t_0 = 1 - t_m - t_n
 
     *d_u = t_m * v[sector - 1][0] + t_n * v[sector % 6][0] + t_0 / 2;

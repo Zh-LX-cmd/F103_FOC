@@ -58,6 +58,10 @@ void Error_Handler(void);
 
 /* Private defines -----------------------------------------------------------*/
 #define speed_calc_freq motor_speed_calc_freq
+#define tim1_arr_cfg motor_tim1_arr
+#define tim1_rcr_cfg motor_tim1_repetition
+#define tim3_psc_cfg motor_tim3_prescaler
+#define tim3_arr_cfg motor_tim3_arr
 #define MT6701_CSN_Pin GPIO_PIN_4
 #define MT6701_CSN_GPIO_Port GPIOA
 #define TIM1_Break_Pin GPIO_PIN_12
