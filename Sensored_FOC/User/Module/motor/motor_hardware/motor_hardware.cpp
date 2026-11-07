@@ -51,10 +51,11 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
     {
         return; // 初始化和零点校准期间不执行闭环，不覆盖对齐占空比
     }
-    float u_1 = ADC_REFERENCE_VOLT * ((float)HAL_ADCEx_InjectedGetValue(&hadc1, ADC_INJECTED_RANK_1) / ((1 << ADC_BITS) - 1) - 0.5f);
-    float u_2 = ADC_REFERENCE_VOLT * ((float)HAL_ADCEx_InjectedGetValue(&hadc2, ADC_INJECTED_RANK_1) / ((1 << ADC_BITS) - 1) - 0.5f);
-    float i_1= u_1 / R_SHUNT / OP_GAIN;
-    float i_2 = u_2 / R_SHUNT / OP_GAIN;
+    // 编译期合并 ADC 电压、采样电阻和放大倍数，运行时只需乘法和减法；单位 A。
+    constexpr float adc_to_current = ADC_REFERENCE_VOLT / (((1U << ADC_BITS) - 1U) * R_SHUNT * OP_GAIN);
+    constexpr float current_offset = ADC_REFERENCE_VOLT * 0.5f / (R_SHUNT * OP_GAIN);
+    float i_1 = static_cast<float>(HAL_ADCEx_InjectedGetValue(&hadc1, ADC_INJECTED_RANK_1)) * adc_to_current - current_offset;
+    float i_2 = static_cast<float>(HAL_ADCEx_InjectedGetValue(&hadc2, ADC_INJECTED_RANK_1)) * adc_to_current - current_offset;
     instance->Update_Rotor_Angle();
     instance->CalcCurrent(i_1,i_2);
     instance->Select_Ctrl_Type();

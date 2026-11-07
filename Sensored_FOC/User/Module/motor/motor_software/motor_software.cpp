@@ -7,6 +7,7 @@
 
 #include "motor_software.hpp"
 #include "motor_software.h"
+#include "cascade_pid_config.hpp"
 #include "motor_hardware.hpp"
 #include "arm_math.h"
 #include "user_math.h"
@@ -72,6 +73,10 @@ void Motor_c::Motor_Init()
             {0.001f, 0.00005f, 0.0f, 0.6},
             {1.2f, 0.01f, 0.0f, 0.5},
             {1.2f, 0.01f, 0.0f, 0.5});
+        controller_.cascade_pid.pid_position.init(Cascade_PID_Config::position);
+        controller_.cascade_pid.pid_speed.init(Cascade_PID_Config::speed);
+        controller_.cascade_pid.pid_torque_d.init(Cascade_PID_Config::torque_d);
+        controller_.cascade_pid.pid_torque_q.init(Cascade_PID_Config::torque_q);
         Speed_Init(); // 先启动 TIM3，编码器初始化等待和零点校准期间才有新帧
         if (!mt6701_->MT6701_Init()) return;
         PWM_Init();
@@ -149,11 +154,13 @@ void Motor_c::Set_Motor_PID(
         // i_alpha = i_u
         // i_beta  = (i_u + 2 * i_v) / sqrt(3)
         arm_clarke_f32(motor_i_uvw.u, motor_i_uvw.v, &motor_i_ab.alpha, &motor_i_ab.beta);
-        float sin_value = arm_sin_f32(rotor_angle_elec);
-        float cos_value = arm_cos_f32(rotor_angle_elec);
+        park_angle_ = rotor_angle_elec;
+        park_sin_ = arm_sin_f32(park_angle_);
+        park_cos_ = arm_cos_f32(park_angle_);
+        park_sincos_valid_ = true;
         float _motor_i_d = 0;
         float _motor_i_q = 0;
-        arm_park_f32(motor_i_ab.alpha, motor_i_ab.beta, &_motor_i_d, &_motor_i_q, sin_value, cos_value);
+        arm_park_f32(motor_i_ab.alpha, motor_i_ab.beta, &_motor_i_d, &_motor_i_q, park_sin_, park_cos_);
    
         motor_i_dq.d = low_pass_filter(_motor_i_d, &id_filter);
         motor_i_dq.q = low_pass_filter(_motor_i_q, &iq_filter);
@@ -168,7 +175,11 @@ void Motor_c::Foc_Step(float d ,  float q , float rotor_rad)
         }
         {
             DwtTimerScope timer(svpwm_calc_timing);
-            SVPWM_Calc(rotor_rad, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
+            // 闭环复用本次 Park 的正余弦；开环角度不同，仍按其输出角度计算。
+            if (park_sincos_valid_ && rotor_rad == park_angle_)
+                SVPWM_Calc_SinCos(park_sin_, park_cos_, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
+            else
+                SVPWM_Calc(rotor_rad, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
         }
         {
             DwtTimerScope timer(pwm_update_timing);
@@ -234,8 +245,15 @@ void Motor_c::Foc_Step(float d ,  float q , float rotor_rad)
     void Motor_c:: Position_Speed_Torque_Control(float position, float max_speed, float max_torque_norm)
     {
         const float speed_limit = max_speed > 0.0f ? max_speed : 0.0f;
-        float speed_rpm = Position_Loop(position, speed_limit); // 位置环输出单位 RPM
-        Speed_Torque_Control(speed_rpm, max_torque_norm);
+        // 此模式四个 PID 均使用独立配置和历史，不调用其他模式共用的环路。
+        Cascade_PID_t &pid = controller_.cascade_pid;
+        const float position_error = loop_fp32_constrain(position - rotor_angle_mech, -PI, PI);
+        const float speed_rpm = pid.pid_position.calc(position_error, speed_limit);
+        const float torque_limit = user_val_limit(max_torque_norm, 0.0f, 1.0f);
+        const float torque_norm = pid.pid_speed.calc(speed_rpm - rotor_speed, torque_limit);
+        const float d = pid.pid_torque_d.calc(-motor_i_dq.d / MAX_CURRENT, motor_max_torque_norm);
+        const float q = pid.pid_torque_q.calc(torque_norm - motor_i_dq.q / MAX_CURRENT, motor_max_torque_norm);
+        Foc_Step(d, q, rotor_angle_elec);
 
     }
 
@@ -259,6 +277,10 @@ void Motor_c::Foc_Step(float d ,  float q , float rotor_rad)
         controller_.pid_speed.init();
         controller_.pid_torque_d.init();
         controller_.pid_torque_q.init();
+        controller_.cascade_pid.pid_position.init();
+        controller_.cascade_pid.pid_speed.init();
+        controller_.cascade_pid.pid_torque_d.init();
+        controller_.cascade_pid.pid_torque_q.init();
     }
 
     void Motor_c::Select_Ctrl_Type()

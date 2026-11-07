@@ -49,6 +49,14 @@ typedef struct
 } Motor_Control_Context_t;
 
 
+struct Cascade_PID_t
+{
+    PID_c pid_position;
+    PID_c pid_speed;
+    PID_c pid_torque_d;
+    PID_c pid_torque_q;
+};
+
 typedef struct 
 {
     Motor_Control_Context_t context ;
@@ -56,6 +64,7 @@ typedef struct
     PID_c pid_speed;
     PID_c pid_torque_d;
     PID_c pid_torque_q;
+    Cascade_PID_t cascade_pid; // 仅位置-速度-力矩模式使用，配置和历史均独立
 }Motor_Controller_t;
 
 class Motor_c
@@ -113,8 +122,12 @@ class Motor_c
         void Speed_Torque_Control(float speed_rpm, float max_torque_norm);
         void Position_Speed_Torque_Control(float position, float max_speed, float max_torque_norm);
         void Select_Ctrl_Type();
-        void Motor_Disable(); // 清零 PWM 和四组 PID 历史，保留增益
+        void Motor_Disable(); // 清零 PWM 和全部 PID 历史，保留增益
     private:
+        float park_angle_ = 0.0f; // 最近一次 Park 变换使用的电角度，rad
+        float park_sin_ = 0.0f;   // 供同角度反 Park 变换复用
+        float park_cos_ = 1.0f;
+        bool park_sincos_valid_ = false; // 首次电流计算前不能复用缓存
         float encoder_angle_last_ = 0.0f;
         bool angle_initialized_ = false;
         bool initialized_ = false;

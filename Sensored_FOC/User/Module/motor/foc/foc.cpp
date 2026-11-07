@@ -8,6 +8,11 @@
 
 void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
 {
+    SVPWM_Calc_SinCos(arm_sin_f32(phi), arm_cos_f32(phi), d, q, d_u, d_v, d_w);
+}
+
+void SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w)
+{
     d = user_val_limit(d, -1.0f, 1.0f);    // 归一化 d 轴调制指令，无量纲
     q = user_val_limit(q, -1.0f, 1.0f);    // 归一化 q 轴调制指令，无量纲
     //六个扇区向量
@@ -19,8 +24,6 @@ void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
                          {1, 0, 1}};   
     // K = 4A + 2B + C  查找表
     const int K_to_sector[] = {4, 6, 5, 5, 3, 1, 2, 2};  
-    float sin_phi = arm_sin_f32(phi);
-    float cos_phi = arm_cos_f32(phi);
     float alpha = 0;
     float beta = 0;
     // 反 Park 变换：将 dq 调制指令转换到静止 αβ 坐标系，phi 单位 rad
