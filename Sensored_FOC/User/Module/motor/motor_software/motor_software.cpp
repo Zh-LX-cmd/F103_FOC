@@ -177,9 +177,9 @@ void Motor_c::Foc_Step(float d ,  float q , float rotor_rad)
             DwtTimerScope timer(svpwm_calc_timing);
             // 闭环复用本次 Park 的正余弦；开环角度不同，仍按其输出角度计算。
             if (park_sincos_valid_ && rotor_rad == park_angle_)
-                SVPWM_Calc_SinCos(park_sin_, park_cos_, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
+                PWM_Calc_SinCos(park_sin_, park_cos_, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
             else
-                SVPWM_Calc(rotor_rad, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
+                PWM_Calc(rotor_rad, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
         }
         {
             DwtTimerScope timer(pwm_update_timing);
@@ -323,5 +323,6 @@ extern "C" bool Motor_IsReady(void)
 {
     return Motor_c::GetInstance()->IsReady();
 }
+
 
 

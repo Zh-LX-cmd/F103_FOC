@@ -42,7 +42,7 @@
 | 模式 | 含义与目标 |
 | --- | --- |
 | `control_type_null` | 无力模式：三相占空比清零，清空两套共八个 PID 的历史；角度、速度和电流计算继续运行。没有关闭驱动芯片硬件使能 |
-| `control_type_open_loop` | 固定调制指令 d=0、q=0.3，电角度每秒递增 360°，经 SVPWM 输出，不用编码器或 PID 决定输出 |
+| `control_type_open_loop` | 固定调制指令 d=0、q=0.3，电角度每秒递增 360°，经当前选择的 SPWM/SVPWM 输出，不用编码器或 PID 决定输出 |
 | `control_type_position` | `context.position` 为机械位置目标，单位 rad；位置 PID 直接给 q 轴调制指令 |
 | `control_type_speed` | `context.speed` 为机械速度目标，单位 RPM；速度 PID 直接给 q 轴调制指令 |
 | `control_type_torque` | `torque_norm_d/q` 为归一化 d/q 电流目标，经电流 PID 输出调制指令 |
@@ -51,7 +51,7 @@
 
 当前为 7 极对，开环同步跟随时约为 60/7=8.57 RPM；实际转速以编码器为准。开环 q=0.3 是电压调制量，不是 0.3 A。
 
-主要代码：[配置](User/Module/motor/config.h)、[控制](User/Module/motor/motor_software/motor_software.cpp)、[中断和 PWM](User/Module/motor/motor_hardware/motor_hardware.cpp)、[编码器](User/Module/mt6701/mt6701.cpp)、[SVPWM](User/Module/motor/foc/foc.cpp)。当前 Debug 使用 `-O2 -g3`。
+主要代码：[配置](User/Module/motor/config.h)、[控制](User/Module/motor/motor_software/motor_software.cpp)、[中断和 PWM](User/Module/motor/motor_hardware/motor_hardware.cpp)、[编码器](User/Module/mt6701/mt6701.cpp)、[SPWM/SVPWM](User/Module/motor/foc/foc.cpp)。当前 Debug 使用 `-O2 -g3`。
 
 当前 PID 已改为 [位置式 PID 类](User/Algorithm/PID/pid.hpp)，不再使用 CMSIS PID；CMSIS 的坐标变换和三角函数仍保留。每个 PID 对象自带 `config`，其他模式的默认参数在 `Motor_Init()` 的 `Set_Motor_PID()` 调用中设置，三环模式使用独立配置文件，不再使用原来的 `config.c` 全局 PID 参数。
 
@@ -65,6 +65,45 @@ controller_.pid_torque_q.config.integral_limit
 ```
 
 `init(config)` 设置配置并清历史，`init()` 仅清历史、保留配置，`calc(error, output_limit)` 完成 P/I/D 计算及积分、输出限幅。Ki/Kd 沿用每次调用的离散系数定义，不额外乘除 dt。积分项单位与 PID 输出相同；有效积分上限取非负 `integral_limit` 与本次输出上限的较小值，0 表示禁止积分输出。调试修改增益直接用于下次计算，保留积分和上次误差；修改积分限值则在下次计算时限幅。固定积分限幅不等同于基于后级饱和的完整抗饱和设计。
+
+### 4. SPWM/SVPWM 切换、输入基准与限幅
+
+在 [foc.hpp](User/Module/motor/foc/foc.hpp) 中选择调制方式，当前源码选择 **SPWM**：
+
+```cpp
+#define FOC_PWM_MODE FOC_PWM_SPWM
+// 如需 SVPWM，将上面一行改为：
+// #define FOC_PWM_MODE FOC_PWM_SVPWM
+```
+
+这是编译期开关，修改后须重新编译并烧录；调试器中的 `context.type` 选择控制模式，不选择调制算法。模式 5 对应 `control_type_speed_torque`，仍使用当前宏选定的算法。源码选择不能单独证明板上固件已更新。
+
+`Motor_c::Foc_Step()` 已接入统一的 `PWM_Calc()` / `PWM_Calc_SinCos()`，分别分派到 `SPWM_Calc()` / `SVPWM_Calc()` 及其 SinCos 版本。闭环可复用同一电角度的正余弦，开环独立计算输出角度。`svpwm_calc_timing` 保留原变量名，当前测量的是所选调制算法，选择 SPWM 时也不会改名。
+
+两种算法的参数顺序、指针输出和电压基准一致：`phi` 为电角度（rad），d/q 是以 `Vdc/sqrt(3)` 归一化的电压指令，不是电流目标。三相输出为上桥臂占空比。
+
+| 项目 | SPWM | SVPWM |
+| --- | --- | --- |
+| 全角度线性矢量幅值上限 | `sqrt(3)/2`，约 0.866 | 1 |
+| 最大基波相电压峰值 | `Vdc/2` | `Vdc/sqrt(3)` |
+| 超限处理 | `hypotf(d,q)` 后同比例缩小到 0.866 | `hypotf(d,q)` 后同比例缩小到 1 |
+| 占空比计算 | 逆 Park、逆 Clarke 后，`0.5 + u/sqrt(3)` 等三相公式；末尾限制到 [0,1] | 保留原扇区判断、相邻矢量作用时间及零矢量时间均分公式 |
+
+统一基准不等于统一最大输出：相同指令在两者都能实现的范围内对应相同电压，SVPWM 最大基波输出仍比 SPWM 高约 15.47%。这里说的是相电压峰值，不是线电压有效值。
+
+SPWM 使用 `0.5 + u/sqrt(3)`，所以必须将矢量幅值限制到约 0.866。例如取消前置限幅，输入 `phi=0,d=1,q=0` 得到 `u=1`，限幅前 U 相占空比约为 1.077；末尾截成 1 会造成削顶。若改成 `0.5 + u/2` 并将幅值限制到 1，也可实现 SPWM，但输入基准会变为 `Vdc/2`，相同 dq 指令对应的实际电压将与现有 SVPWM 不同；当前代码没有采用这一方案。
+
+SVPWM 原先分别将 d、q 限制到 [-1,1]，例如 d=q=1 仍会通过，而总幅值为 sqrt(2)。现在改为总幅值限幅到 1，保持矢量方向。总幅值不超过 1 时，原 SVPWM 的计算行为保留。输入须为有限值，SinCos 接口须提供同一角度的正确正余弦；理想占空比为 [0,1]，SVPWM 未增加末尾占空比截断，浮点计算可能略有边界误差。这些限制不替代电流保护，也不等于 PID 已实现后级饱和联动抗饱和。
+
+#### 波形观察与验证范围
+
+规则的 SVPWM 马鞍波对应固定 dq 电压指令与匀速变化的电角度。当前选择 SPWM 时不应期待 SVPWM 马鞍波；模式 5 的速度 PID 输出电流目标，电流 PID 再输出变化的 dq 电压指令，即使选择 SVPWM，时间波形也不保证呈现规则马鞍形。
+
+模式 5 中 `context.speed=100` 是目标机械转速 100 RPM，不保证实际速度恒定。7 极对且实际稳定在 100 RPM 时，电频率约 11.67 Hz、电周期约 85.7 ms。可同时观察实际 `rotor_speed`、送入 `Foc_Step()` 的 dq 电压指令和 `rotor_angle_elec`；`motor_i_dq` 是反馈电流，不能与电压指令混淆。
+
+单独检查调制波形可使用现有模式 1：固定 d=0、q=0.3，每秒一圈电角度，观察约 2 秒窗口；模式 1 不使用速度目标决定转速。调试器看到的占空比阶梯属于离散采样结果，不是功率引脚的 PWM 脉冲波形。
+
+SPWM/SVPWM 两个分支均已通过 Debug 编译和链接，SVPWM 矢量限幅修改也已通过构建。新增 `hypotf()` 的最坏耗时、闭环稳定性与切换后的电机效果尚未完成实机量化验证，不能从编译通过或单张占空比曲线认定正常。下面保留的早期 SVPWM 耗时截图是当时版本的历史记录。
 
 ## 第二部分：问题排查与解决经过
 
@@ -93,13 +132,13 @@ controller_.pid_torque_q.config.integral_limit
 | 需要速度环带电流内环，而非直接输出调制量 | 新增 `control_type_speed_torque`，速度 PID 产生 q 轴电流目标，d 轴电流目标为 0 |
 | 直接模式与三环串级共用参数，输出单位不同 | 位置—速度—力矩模式改用独立 `cascade_pid`，四个 PID 的配置及历史均独立 |
 
-#### 电流采样与 SVPWM
+#### 电流采样与 PWM 调制
 
 | 问题 | 最终处理办法或结论 |
 | --- | --- |
 | 相电流如何用于 FOC | 两相采样重建第三相，Clarke 转 αβ，再用弧度制电角度执行 Park 转 dq |
 | `MAX_CURRENT=2` 是否保证电流不超 2 A | 它只是归一化基准，不是限流；当前参数下单路理论相电流量程约 ±1.65 A |
-| d/q 分别限幅仍可能过调制 | 已明确原因；当前未加入合成矢量过调制保护，不能标为已解决 |
+| d/q 分别限幅仍可能过调制 | SVPWM 已改为 hypotf(d,q) 矢量限幅，上限 1；SPWM 上限 sqrt(3)/2；超限同比例缩小，保持方向 |
 
 #### 定时器、中断与 SPI 调度
 
@@ -390,7 +429,7 @@ integral_limit 限制已乘 Ki 的积分输出；有效值不大于本次输出�
 | 中断共享角度 | 读取编码器的只读指针保留 const volatile；volatile 不保证多个量属于同一帧 |
 | 电流变换 | 两相重建第三相，Clarke 得 αβ，Park 使用弧度电角度得到 dq |
 | 电流基准 | MAX_CURRENT=2 只是归一化参考；按当前电路理想相电流量程约 ±1.65 A，不是自动限流 |
-| SVPWM 保护 | 分别限制 d/q 不保证合成矢量合法；当前未实现合成矢量过调制保护 |
+| SVPWM 保护 | 已改为总幅值限幅到 1，保持 dq 方向；有限输入和正常正余弦下避免进入过调制，未实现独立的过调制算法 |
 | CubeMX 宏报红 | 尝试 No Check 和 User Constants 别名；生成值与频率已核对，没有确认界面警告彻底消除 |
 
 CubeMX 最终核对值为 TIM1：PSC=0、ARR=1800、中心对齐、RCR=9；TIM3：PSC=71、ARR=249。生成代码可见 config.h 中的宏，运行时不再覆盖优先级。早期 TIM3 的表达式截图保留在“重点二”；以下仅保留宏配置排查的截图，不再重复展开界面操作过程。
@@ -410,3 +449,37 @@ CubeMX 最终核对值为 TIM1：PSC=0、ARR=1800、中心对齐、RCR=9；TIM3�
 2. **外环分频**：电流环先保持 4 kHz，速度环调整为 1 kHz，位置环调整为 500 Hz～1 kHz；两次外环更新之间保持上一次输出。Ki/Kd 按新的调用周期调整，再重新整定和验证控制效果。
 
 3. **SPI 与 ADC 同步**：以 TIM1 为共同时间基准，安排编码器在下一次 ADC 前完成读取，减少角度数据延迟及其波动。按当前 250 μs 控制周期、实际 SPI 传输时间和中断延迟确定偏移及余量，保留 CRC 校验；不直接照搬新原版的 78 μs 延迟。
+
+## 附录：Git 提交约定
+
+```Plain
+<类型>(<模块>): <概要描述>（前版本号->后版本号）
+
+
+【变更内容】
+- 
+
+【变更原因】
+- 
+
+【测试情况】
+- 
+
+【已知问题】
+-
+
+【影响范围】
+- 
+
+【依赖的上下层更改】
+-
+
+其中类型可以是
+功能：新增驱动、新接口、算法、模块
+修复：修 bug
+优化：性能优化，代码风格优化，维护性优化（不影响任何上下级功能）
+重构：整体结构调整，但不影响功能
+文档：加注释，加readme
+配置：调教参数之类的
+构建：cmakelist的更新
+```
