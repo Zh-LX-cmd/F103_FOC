@@ -261,6 +261,8 @@ void Motor_c::Foc_Step(float d ,  float q , float rotor_rad)
     void Motor_c::Open_Loop_Control()
     {
         DwtTimerScope timer(open_loop_timing);
+        
+
         // 固定每秒递增 360° 电角度，不使用编码器角度或 PID 计算输出。
         Foc_Step(0.0f, 0.3f, deg2rad(open_loop_angle_deg));
         open_loop_angle_deg += 360.0f / motor_control_freq;

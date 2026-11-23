@@ -1,0 +1,71 @@
+#ifndef MOTOR_CONF_H
+#define MOTOR_CONF_H
+
+// 电机物理参数：
+#define POLE_PAIRS 7 // 极对数
+
+// 电路参数：
+#define R_SHUNT 0.02f          // 电流采样电阻，欧姆
+#define OP_GAIN 50             // 运放放大倍数
+#define MAX_CURRENT 2.0f       // 电流环归一化参考，A；不是独立过流保护
+#define ADC_REFERENCE_VOLT 3.3f // 电流采样adc参考电压，伏
+#define ADC_BITS 12            // ADC精度，bit
+#define PHI_F 0.00257f // 永磁磁链，单位 Wb
+#define U_BUS 12.0f    // 母线电压，单位 V
+
+
+// 单片机配置参数：
+#define motor_timer_clock_hz 72000000U // 当前时钟树下 TIM1/TIM3 输入时钟，Hz
+#define motor_pwm_freq 20000U         // 中心对齐 PWM 的实际频率，Hz
+#define motor_control_freq 4000U      // TIM1 更新事件 / ADC 控制回调频率，Hz
+#define motor_speed_calc_freq 1000U   // 测速计算频率，Hz；TIM3 中断分频后执行
+#define motor_tim1_arr (motor_timer_clock_hz / (2U * motor_pwm_freq))
+#define motor_tim1_repetition (2U * motor_pwm_freq / motor_control_freq - 1U)
+#define motor_tim3_prescaler (motor_timer_clock_hz / 1000000U - 1U)
+#define motor_tim3_arr (1000000U / encoder_read_freq - 1U) // 4 kHz 中断，1 MHz 计数时 ARR=249
+#define encoder_init_timeout_ms 100U  // 初始化等待有效帧的最长时间，ms
+#define encoder_read_freq 4000U       // TIM3 中断/编码器读取频率，Hz
+
+#if motor_speed_calc_freq > 0U
+#if encoder_read_freq == 0U || encoder_read_freq % motor_speed_calc_freq != 0U
+#error "Encoder read frequency must be a positive multiple of speed calculation frequency"
+#endif
+#endif
+
+
+#if motor_pwm_freq == 0U || motor_control_freq == 0U || motor_speed_calc_freq == 0U
+#error "Motor frequencies must be positive"
+#else
+#if motor_timer_clock_hz % (2U * motor_pwm_freq) != 0U
+#error "PWM frequency must divide half the timer clock"
+#endif
+#if (2U * motor_pwm_freq) % motor_control_freq != 0U || motor_tim1_repetition > 255U
+#error "ADC control frequency cannot be represented by TIM1 RCR"
+#endif
+#if motor_timer_clock_hz % 1000000U != 0U || 1000000U % motor_speed_calc_freq != 0U
+#error "Speed frequency must exactly divide the 1 MHz counter clock"
+#endif
+#if motor_tim1_arr == 0U || motor_tim1_arr > 65535U || motor_tim3_arr > 65535U
+#error "Motor timer ARR exceeds the 16-bit timer range"
+#endif
+#endif
+
+// 软件参数：
+#define motor_default_position_deg 00.0f   // 目标机械角度，单位 °；不是校准零偏，按当前零点坐标系解释
+#define motor_default_speed_rpm 0.0f  // 原版速度示例 30 rad/s 换算为 RPM
+#define motor_max_speed_rpm 800.0f        // 串级控制最大机械速度幅值，RPM
+#define motor_max_torque_norm 0.7f        // 串级控制最大归一化 q 轴电流幅值，0～1
+#define position_cycle (6.0f * 3.14159265358979323846f) // 预留多圈周期，rad；当前单圈位置环未使用
+
+#define OPENLOOP_ACC_E (POLE_PAIRS * 100.0f)       // VF电角速度爬升速率，弧度每秒
+#define MOTOR_ADC_DT  0.00025f                      //adc采样周期，秒，1/4000Hz
+#define OPENLOOP_MAX_SPEED_E (POLE_PAIRS * 70.0f)  // VF最大电角速度，不要太大，开环可能跟不上
+#define OPENLOOP_VF_K 2.0f                         // VF控制的K常数
+
+
+#define OPENLOOP_IF_ACC 5.0f    // IF电流爬升速率，A/s
+#define OPENLOOP_IF_IQ_MAX 0.5f // IF最大电流，A
+
+
+
+#endif
