@@ -57,6 +57,11 @@ typedef struct duty
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
 duty_t spwm(float phi, float d, float q);
+float alpha = 0;
+float beta = 0;
+float u = 0;
+float v = 0;
+float w = 0;
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -83,14 +88,14 @@ duty_t spwm(float phi, float d, float q)
   float sin_phi = sinf(phi);   // 计算phi的正弦值
 
   /*Park逆变换*/
-  float alpha = d * cos_phi - q * sin_phi;  // alpha轴分量
-  float beta = d * sin_phi + q * cos_phi;   // beta轴分量
+  alpha = d * cos_phi - q * sin_phi;  // alpha轴分量
+  beta = d * sin_phi + q * cos_phi;   // beta轴分量
 
   duty_t duty;
   /* 等幅值形式的 Clarke 逆变换，得到范围 [-1, 1] 的三相调制波 */
-  float u = alpha;
-  float v = (SQRT3 * beta - alpha) * 0.5f;
-  float w = -(SQRT3 * beta + alpha) * 0.5f;
+  u = alpha;
+  v = (SQRT3 * beta - alpha) * 0.5f;
+  w = -(SQRT3 * beta + alpha) * 0.5f;
 
   /* 将双极性调制波映射为 [0, 1] 占空比，并限制浮点舍入误差 */
   duty.d_u = 0.5f + 0.5f * u;

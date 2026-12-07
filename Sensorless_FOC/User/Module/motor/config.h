@@ -1,17 +1,49 @@
 #ifndef MOTOR_CONF_H
 #define MOTOR_CONF_H
 
+
 // 电机物理参数：
 #define POLE_PAIRS 7 // 极对数
+#define PSI_F 0.00257f // 永磁磁链，单位 Wb
+#define MOTOR_RS 5.5f // 相电阻，Ω
+#define MOTOR_LS 0.00085f // 相电感，H
+
+
+// 电机控制参数
+#define MOTOR_MAX_CURRENT 1.0f //软件限制的电机最大电流，安培A
+#define MOTOR_MAX_SPEED_RAD 200.0f // 软件限制的电机最大转速，弧度每秒
+
+#define motor_default_position_deg 00.0f   // 目标机械角度，单位 °；不是校准零偏，按当前零点坐标系解释
+#define motor_default_speed_rpm 0.0f      //  默认机械速度
+#define motor_max_speed_rpm 800.0f        // 串级控制最大机械速度幅值，RPM
+#define motor_max_torque_norm 0.7f        // 串级控制最大归一化 q 轴电流幅值，0～1
+
 
 // 电路参数：
+#define U_BUS 12.0f    // 母线电压，单位 V
 #define R_SHUNT 0.02f          // 电流采样电阻，欧姆
 #define OP_GAIN 50             // 运放放大倍数
-#define MAX_CURRENT 2.0f       // 电流环归一化参考，A；不是独立过流保护
 #define ADC_REFERENCE_VOLT 3.3f // 电流采样adc参考电压，伏
+#define MAX_CURRENT 2.0f       // 电流环归一化参考，A；不是独立过流保护
 #define ADC_BITS 12            // ADC精度，bit
-#define PHI_F 0.00257f // 永磁磁链，单位 Wb
-#define U_BUS 12.0f    // 母线电压，单位 V
+
+//开环参数
+#define OPENLOOP_ACC_E (POLE_PAIRS * 100.0f)         // VF/IF 电角加速度，rad/s²
+#define MOTOR_ADC_DT (1.0f / motor_control_freq)     // ADC 控制周期，s
+#define OPENLOOP_MAX_SPEED_E (POLE_PAIRS * 70.0f)    // VF最大电角速度，不要太大，开环可能跟不上
+#define SMO_CHECK_READY_SPEED (POLE_PAIRS * 50.0f)   // SMO 检查是否准备好的电角速度，rad/s
+#define OPENLOOP_VF_K 2.0f                           // VF控制的K常数
+#define OPENLOOP_IF_ACC 5.0f                         // IF电流爬升速率，A/s
+#define OPENLOOP_IF_IQ_MAX 0.5f                      // IF最大电流，A
+
+
+#define SMO_K (MOTOR_MAX_SPEED_RAD * POLE_PAIRS * PSI_F) // 覆盖住最大的反电动势=最大转速*磁链常数
+#define SMO_SAT_A (MOTOR_MAX_CURRENT / 10.0f)        // 用1/10的最大电流   sat的线性区通常很小，设置为10%的最大电流
+#define SMO_PLL_KP 128.0f
+#define SMO_PLL_KI 30000.0f // 连续积分增益，配置 PID 时乘 MOTOR_ADC_DT
+#define SMO_PLL_OMEGA_MAX (MOTOR_MAX_SPEED_RAD * POLE_PAIRS) // 最大电角速度，rad/s
+
+
 
 
 // 单片机配置参数：
@@ -50,21 +82,7 @@
 #endif
 #endif
 
-// 软件参数：
-#define motor_default_position_deg 00.0f   // 目标机械角度，单位 °；不是校准零偏，按当前零点坐标系解释
-#define motor_default_speed_rpm 0.0f  // 原版速度示例 30 rad/s 换算为 RPM
-#define motor_max_speed_rpm 800.0f        // 串级控制最大机械速度幅值，RPM
-#define motor_max_torque_norm 0.7f        // 串级控制最大归一化 q 轴电流幅值，0～1
-#define position_cycle (6.0f * 3.14159265358979323846f) // 预留多圈周期，rad；当前单圈位置环未使用
 
-#define OPENLOOP_ACC_E (POLE_PAIRS * 100.0f)       // VF电角速度爬升速率，弧度每秒
-#define MOTOR_ADC_DT  0.00025f                      //adc采样周期，秒，1/4000Hz
-#define OPENLOOP_MAX_SPEED_E (POLE_PAIRS * 70.0f)  // VF最大电角速度，不要太大，开环可能跟不上
-#define OPENLOOP_VF_K 2.0f                         // VF控制的K常数
-
-
-#define OPENLOOP_IF_ACC 5.0f    // IF电流爬升速率，A/s
-#define OPENLOOP_IF_IQ_MAX 0.5f // IF最大电流，A
 
 
 

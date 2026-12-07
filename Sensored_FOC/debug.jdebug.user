@@ -1,12 +1,12 @@
 
 
-GraphedExpression="((Motor_c::GetInstance::instance).motor_duty).u", Color=#e56a6f
+GraphedExpression="((Motor_c::GetInstance::instance).motor_duty).u", DisplayFormat=DISPLAY_FORMAT_DEC, Color=#e56a6f
 GraphedExpression="((Motor_c::GetInstance::instance).motor_duty).v", Color=#35792b
 GraphedExpression="((Motor_c::GetInstance::instance).motor_duty).w", Color=#769dda
-GraphedExpression="count", DisplayFormat=DISPLAY_FORMAT_DEC, Color=#b14f0d, Show=0
+GraphedExpression="count", Color=#b14f0d, Show=0
 GraphedExpression="(Motor_c::GetInstance::instance).ang_mech_target_deg", Color=#b3c38e, Show=0
 GraphedExpression="(Motor_c::GetInstance::instance).ang_mech_deg", Color=#ab7b05, Show=0
-GraphedExpression="adc_count", DisplayFormat=DISPLAY_FORMAT_DEC, Color=#7fd3b7, Show=0
+GraphedExpression="adc_count", Color=#7fd3b7, Show=0
 GraphedExpression="(((Motor_c::GetInstance::instance).controller_).context).speed", Color=#50328f, Show=0
 GraphedExpression="(Motor_c::GetInstance::instance).rotor_speed", Color=#c587a5, Show=0
 OpenDocument="main.c", FilePath="D:/dev/FOC/F103_FOC/Sensored_FOC/Core/Src/main.c", Line=71
@@ -20,21 +20,17 @@ OpenDocument="mt6701.hpp", FilePath="D:/dev/FOC/F103_FOC/Sensored_FOC/User/Modul
 OpenDocument="mt6701.cpp", FilePath="D:/dev/FOC/F103_FOC/Sensored_FOC/User/Module/mt6701/mt6701.cpp", Line=47
 OpenDocument="stm32f1xx_hal_dma.c", FilePath="D:/dev/FOC/F103_FOC/Sensored_FOC/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_dma.c", Line=601
 OpenToolbar="Debug", Floating=0, x=0, y=0
-OpenWindow="Registers 1", DockArea=RIGHT, x=0, y=1, w=306, h=270, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, FilteredItems=[], RefreshRate=1
-OpenWindow="Source Files", DockArea=LEFT, x=0, y=0, w=796, h=528, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Disassembly", DockArea=RIGHT, x=0, y=0, w=306, h=271, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=796, h=528, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Data Sampling", DockArea=BOTTOM, x=0, y=0, w=2560, h=750, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=0, UniformSampleSpacing=0
-OpenWindow="Timeline", DockArea=BOTTOM, x=0, y=0, w=2560, h=750, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="500 ms / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="0;0", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="2390;0", CodeGraphLegendShown=0, CodeGraphLegendPosition="2396;0"
+OpenWindow="Source Files", DockArea=LEFT, x=0, y=0, w=796, h=140, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=796, h=140, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Data Sampling", DockArea=BOTTOM, x=0, y=0, w=1276, h=486, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=0, UniformSampleSpacing=0
+OpenWindow="Timeline", DockArea=BOTTOM, x=0, y=0, w=1276, h=486, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="500 ms / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="0;0", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="1537;0", CodeGraphLegendShown=0, CodeGraphLegendPosition="1543;0"
 SmartViewPlugin="", Page="", Toolbar="Hidden", Window="SmartView 1"
 TableHeader="Data Sampling Table", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";" ((Motor_c::GetInstance::instance).motor_duty).u";" ((Motor_c::GetInstance::instance).motor_duty).v";" ((Motor_c::GetInstance::instance).motor_duty).w";" count";" (Motor_c::GetInstance::instance).ang_mech_target_deg";" (Motor_c::GetInstance::instance).ang_mech_deg";" adc_count";" (((Motor_c::GetInstance::instance).controller_).context).speed";" (Motor_c::GetInstance::instance).rotor_speed"], ColWidths=[100;100;100;100;100;100;100;100;100;100;100]
-TableHeader="Data Sampling Setup", SortCol="Expression", SortOrder="DESCENDING", VisibleCols=["Expression";"Type";"Value";"Min";"Max";"Average";"# Changes";"Min. Change";"Max. Change"], ColWidths=[1211;105;100;100;100;100;100;100;644]
+TableHeader="Data Sampling Setup", SortCol="Expression", SortOrder="DESCENDING", VisibleCols=["Expression";"Type";"Value";"Min";"Max";"Average";"# Changes";"Min. Change";"Max. Change"], ColWidths=[1211;105;100;100;100;100;100;100;100]
 TableHeader="Source Files", SortCol="File", SortOrder="ASCENDING", VisibleCols=["File";"Status";"Size";"#Insts";"Path"], ColWidths=[263;100;100;100;698]
 TableHeader="Power Sampling", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";"Ch 0"], ColWidths=[100;100;100]
-TableHeader="Registers 1", SortCol="Name", SortOrder="ASCENDING", VisibleCols=["Name";"Value";"Description"], ColWidths=[100;144;224]
 TableHeader="RegisterSelectionDialog", SortCol="None", SortOrder="ASCENDING", VisibleCols=[], ColWidths=[]
-TableHeader="Watched Data 1", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Value";"Location";"Refresh";"Access"], ColWidths=[246;255;104;191;100]
-TableHeader="TargetExceptionDialog", SortCol="Name", SortOrder="ASCENDING", VisibleCols=["Name";"Value";"Address";"Description"], ColWidths=[200;100;100;366]
+TableHeader="Watched Data 1", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Value";"Location";"Refresh";"Access"], ColWidths=[246;255;104;174;100]
 WatchedExpression="instance", RefreshRate=5, Window=Watched Data 1
 WatchedExpression="count", RefreshRate=2, Window=Watched Data 1
 WatchedExpression="mt6701.cpp::adc_callback_timing", RefreshRate=2, Window=Watched Data 1

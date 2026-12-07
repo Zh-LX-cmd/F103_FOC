@@ -1,9 +1,12 @@
 #ifndef FOC_HPP
 #define FOC_HPP
 
+#include "filter.h"
+#include "pid.hpp"
+
 #define FOC_PWM_SPWM 0
 #define FOC_PWM_SVPWM 1
-// 修改此宏后重新编译；默认保持原来的 SVPWM。
+// 修改此宏后重新编译；默认使用 SPWM。
 #ifndef FOC_PWM_MODE
 #define FOC_PWM_MODE FOC_PWM_SPWM
 #endif
@@ -13,36 +16,124 @@
 
 
 
+typedef struct ThreePhase
+{
+    float u;
+    float v;
+    float w;
+} ThreePhase_t;
+
+typedef struct
+{
+    float d;
+    float q;
+} DqAxis;
+
+typedef struct
+{
+    float alpha;
+    float beta;
+} AbAxis;
+
+
+//无感控制状态机
+typedef enum
+{
+    sensorless_control_state_null,      // 初始阶段
+    sensorless_control_state_d,         // d轴对齐阶段
+    sensorless_control_state_openloop,  // 开环拖动阶段
+    sensorless_control_state_closeloop, // 无感闭环阶段
+} sensorless_control_state_t;
+
+
+
+class Foc_c
+{
+    public:
+
+        static Foc_c* GetInstance();
+
+        // 最近一次调制结果，供曲线观察；电压均以 Vdc/sqrt(3) 归一化，无量纲。
+        float requested_d = 0.0f;                    // 限幅前电压
+        float requested_q = 0.0f;
+        float voltage_d = 0.0f;                      // 限幅后电压
+        float voltage_q = 0.0f;
+        float voltage_limit = 0.0f;                  // 限幅阈值，SPWM 0.69、SVPWM 0.8
+        float magnitude = 0.0f;                      // 限幅前幅值
+        float scale = 1.0f;                          // 限幅比例，1 表示未缩放，<1 表示已缩放
+        int pwm_mode = FOC_PWM_MODE; 
+        float sin_value = 0.0f;
+        float cos_value = 1.0f;
+        float alpha = 0.0f;                          // Clarke 逆变换结果
+        float beta = 0.0f;
+
+        float duty_u = 0.0f; // 调制占空比，尚未量化为 CCR
+        float duty_v = 0.0f;
+        float duty_w = 0.0f;
+
+        sensorless_control_state_t sensorless_control_state  = sensorless_control_state_null;           // 无感控制状态机
+        
+        /********SPWM使用的*******/
+        float u = 0.0f;                             // SPWM 逆 Clarke 结果；SVPWM 下不使用，置零
+        float v = 0.0f;
+        float w = 0.0f;
+
+        /********SVPWM使用的*******/
+        int sector = 0;                             // SVPWM 扇区 1～6；SPWM 下不使用，置零
+        float t_m = 0.0f;                           // 矢量作用时间/PWM周期
+        float t_n = 0.0f;
+        float t_0 = 0.0f;
+
+        /************滑膜观测器************/
+        float smo_i_decay = 0.0f;                            // 电流衰减系数    上一时刻的估计电流保留多少
+        float smo_i_drive_gain = 0.0f;                       // 电压输入增益	输入电压对下一时刻估计电流产生多大影响
+        AbAxis smo_z_ab = {0.0f, 0.0f};                            // αβ 轴上根据电流误差计算的“校正电压”，单位是 V
+        AbAxis smo_hat_i_ab = {0.0f, 0.0f};                // 滑膜观测器估计的电流
+        AbAxis smo_tilde_i_ab = {0.0f, 0.0f};              // 滑膜观测器电流误差
+        AbAxis smo_hat_e_ab = {0.0f, 0.0f};                      // 滑膜观测器估计的αβ 轴反电动势
+        DqAxis smo_hat_e_dq = {0.0f, 0.0f};                      // 滑膜观测器估计的dq反电动势
+        DqAxis smo_check_e_dq = {0.0f, 0.0f}; // 失锁检测用滤波反电动势，V
+        LowPassFilter_t smo_check_d_filter = {0.0f, 0.0f, 0.005f, false};
+        LowPassFilter_t smo_check_q_filter = {0.0f, 0.0f, 0.005f, false};
+        LowPassFilter_t smo_e_alpha_filter = {0.0f, 0.0f, 0.33f, false}; // α 轴独立状态，电压单位 V
+        LowPassFilter_t smo_e_beta_filter = {0.0f, 0.0f, 0.33f, false};  // β 轴独立状态，电压单位 V
+
+
+        /************PLL锁相环************/
+        float pll_hat_theta_e = 0.0f;                            // PLL估计电角度
+        float pll_hat_speed_e = 0.0f;                            // PLL估计电角速度
+        float pll_theta_err   = 0.0f;                            // PLL电角度误差
+        PID_c pll_pid; // PLL 专用 PI：误差无量纲，输出和积分状态单位 rad/s
+
+ 
+        // 原地限幅并返回比例；SPWM 0.69、SVPWM 0.8，匹配占空比上限 0.9。
+        float PWM_Limit_Voltage(float *d, float *q, int mode);
+        void PWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w);
+        void PWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w);
+        void SPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w);
+        void SPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w);
+        void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w);
+        void SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w);
+        /**********滑膜观测器**********/
+        void Smo_Var_Init();
+        bool SMO_Is_Ready(float openloop_speed_e);
+        bool SMO_Check_Lose();
+        void Smo(AbAxis motor_i_ab , AbAxis motor_u_ab);
+        /************PLL锁相环************/
+        void PLL();
+
+    private:
+        Foc_c();                 //私有化构造函数
+        ~Foc_c();
+
+        // 禁用拷贝构造和赋值运算符
+        Foc_c(const Foc_c&) = delete;
+        Foc_c& operator=(const Foc_c&) = delete;
+};
 
 
 
 
-
-
-
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-// 统一接口：dq 以 Vdc/sqrt(3) 归一化，输出三相占空比。
-// SPWM 线性幅值上限 sqrt(3)/2；SVPWM 为 1。
-// 两种模式均在超过各自线性幅值上限时同比例缩小 dq 矢量。
-void PWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w);
-void PWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w);
-void SPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w);
-void SPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w);
-
-void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w);
-// 已知角度的正余弦时复用计算结果，避免再次查表。
-void SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w);
-
-
-
-
-#ifdef __cplusplus
-}
-#endif
 
 
 

@@ -62,7 +62,6 @@ const uint32_t frame = (static_cast<uint32_t>(mt6701->mt6701_rx_data[0]) << 16)
         mt6701->crc_error_count = mt6701->crc_error_count + 1U;
     }
 
-    return;
   }
 }
 
@@ -92,7 +91,6 @@ void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
 
     HAL_GPIO_WritePin(MT6701_CSN_GPIO_Port, MT6701_CSN_Pin, GPIO_PIN_SET);
   }
-  return;
 }
 
 /*--------------------------------------------------------------------------------------------------------- 回调函数*/

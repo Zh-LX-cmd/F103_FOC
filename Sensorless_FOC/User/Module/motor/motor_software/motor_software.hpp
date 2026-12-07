@@ -1,30 +1,16 @@
 #ifndef MOTOR_SOFTWARE_HPP
 #define MOTOR_SOFTWARE_HPP
 
+#include <stdint.h>
+
 #include "mt6701.hpp"
 #include "filter.h"
 #include "pid.hpp"
 #include "config.h"
+#include "foc.hpp"
 
 
-typedef struct ThreePhase
-{
-    float u;
-    float v;
-    float w;
-} ThreePhase_t;
 
-typedef struct
-{
-    float d;
-    float q;
-} DqAxis;
-
-typedef struct
-{
-    float alpha;
-    float beta;
-} AbAxis;
 
 typedef enum
 {
@@ -37,6 +23,8 @@ typedef enum
     control_type_speed_torque,          // 速度-力矩串级控制
     control_type_position_speed_torque, // 位置-速度-力矩控制
 } Motor_Control_Type;
+
+
 
 typedef struct
 {
@@ -68,6 +56,8 @@ typedef struct
     Cascade_PID_t cascade_pid; // 仅位置-速度-力矩模式使用，配置和历史均独立
 }Motor_Controller_t;
 
+ 
+
 class Motor_c
 {
     public:
@@ -77,31 +67,35 @@ class Motor_c
         float rotor_angle_elec = 0 ;       //转子电角度   单位：弧度
 
         float rotor_speed = 0 ;            //转子速度RPM
-        float open_loop_angle_deg = 0.0f; // 开环输出电角度，°，范围 [0, 360)
-        uint8_t openloop_dir = 1; // 开环输出方向，1 正转，0 反转
+        int8_t openloop_dir = 1; // 开环输出方向，仅取 +1 正转、-1 反转
         float openloop_speed_e = 0.0f; // 开环输出速度，单位弧度每秒，正数表示正转，负数表示反转
         float openloop_theta_e = 0.0f; // 开环输出电角度，单位弧度，范围 [0, 2π)
         float openloop_vf_output = 0.0f; // 开环 q 轴电压，以 U_BUS/sqrt(3) 归一化，无量纲
-        float openloop_iq_ref = 0.0f; // 开环 q 轴电流参考值，以 MAX_CURRENT 为基准归一化，无量纲
+        float openloop_iq_ref = 0.0f; // 开环 q 轴目标电流，A
 
         /****角度制调试时观察 *****/
         float ang_mech_target_deg = 0 ;   //转子机械目标角度 
         float ang_mech_deg = 0;           //转子机械角度，单位：°
         float ang_mech_zero_deg = 0;      //转子机械零点对应的角度，单位：°
         float ang_elec_deg = 0;           //转子电角度，单位：°
-        DqAxis motor_i_dq_target = {0.0f, 0.0f}; // 力矩模式 d/q 电流设定目标，单位 A，供与 motor_i_dq 比较
-
+        /*************查表使用的索引****************/
+        int16_t control_angle_index = 0;  //电角度查表使用的索引，范围 0~2047 对应角度0~2π
+        DqAxis motor_i_dq_target = {0.0f, 0.0f}; // 独立力矩模式 d/q 电流设定目标，单位 A，供与 motor_i_dq 比较
         LowPassFilter_t speed_filter = {0.0f, 0.0f, 0.5f, false}; // 速度滤波，单位 RPM
         LowPassFilter_t id_filter = {0.0f, 0.0f, 0.1f, false};    // d 轴电流滤波，单位 A
         LowPassFilter_t iq_filter = {0.0f, 0.0f, 0.1f, false};    // q 轴电流滤波，单位 A
 
         ThreePhase_t motor_duty = {0.0f, 0.0f, 0.0f}; //电机三相占空比
         ThreePhase_t motor_i_uvw = {0.0f, 0.0f, 0.0f}; // 三相电流
+        ThreePhase_t adc_offset = {0.0f, 0.0f, 0.0f}; // 三相电流采样偏置  实际只用uv
         DqAxis motor_i_dq = {0.0f, 0.0f};              // dq 轴电流
         AbAxis motor_i_ab = {0.0f, 0.0f};              // αβ 轴电流
+        AbAxis motor_u_ab = {0.0f, 0.0f};              // αβ 轴电压
+
 
         Motor_Controller_t controller_;         //电机控制结构体
         MT6701_c* mt6701_ = nullptr;
+        Foc_c* foc_ = nullptr; // 初始化阶段创建，控制回调复用
         bool IsReady() const { return initialized_; }
 
         static Motor_c* GetInstance(); 
@@ -113,10 +107,15 @@ class Motor_c
         const PID_c::Config &torque_q_config);
 
         void Calibrate_Zero_Angle();
-        void CalcSpeed();
-        void CalcCurrent(float motor_i_u , float motor_i_v);
+        void Calc_Speed();
+        void Calc_Current(float motor_i_u , float motor_i_v);
+        void Calc_UV_Alpha_Beta();
         void Update_Rotor_Angle();
         void Foc_Step(float d ,  float q , float rotor_rad);
+        void Switch_To_Sensorless_ClosedLoop();
+        void Check_Smo_Lose(); // 无感闭环进入 500 ms 后检测失锁，异常时停机
+        void Process_Sensorless_State();
+        
         float Position_Loop(float rad, float output_limit);
         float Speed_Loop(float speed_rpm, float output_limit);
         float Torque_D_Loop(float d);
@@ -128,9 +127,14 @@ class Motor_c
         void Openloop_IF_Control();
         void Speed_Torque_Control(float speed_rpm, float max_torque_norm);
         void Position_Speed_Torque_Control(float position, float max_speed, float max_torque_norm);
+        void Handle_Control_Mode_Change(); // 模式切换时复位相关控制状态并同步电流反馈
         void Select_Ctrl_Type();
         void Motor_Disable(); // 清零 PWM 和全部 PID 历史，保留增益
     private:
+        uint32_t sensorless_closedloop_tick_ = 0;
+        bool smo_check_started_ = false;
+        
+        Motor_Control_Type last_control_type_ = control_type_null; // 检测进入或退出 IF
         float park_angle_ = 0.0f; // 最近一次 Park 变换使用的电角度，rad
         float park_sin_ = 0.0f;   // 供同角度反 Park 变换复用
         float park_cos_ = 1.0f;

@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1530" viewBox="0 0 1400 1530">
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="#526477"/></marker></defs>
+<rect width="1400" height="1530" fill="#f7f9fc"/>
+<style>text{font-family:'Microsoft YaHei','Noto Sans CJK SC',sans-serif;fill:#172c42} .small{font-size:19px}.body{font-size:23px}.label{font-size:21px}.muted{fill:#526477}</style>
+<text x="65" y="61" font-size="32" font-weight="700">SPWM 与 SVPWM 最大电压幅值</text>
+<text x="65" y="100" class="small muted">统一采用等幅值 Clarke 坐标 · 母线电压 Udc · 理想线性调制 · 占空比 0～1</text>
+<g transform="translate(410 455)">
+<path d="M-330 0H350 M0 315V-320" fill="none" stroke="#a0adbb" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="354" y="7" class="label">α</text><text x="12" y="-308" class="label">β</text>
+<polygon points="300,0 150,-259.808 -150,-259.808 -300,0 -150,259.808 150,259.808" fill="#dff4ef" fill-opacity="0.55" stroke="#334e68" stroke-width="3"/>
+<circle r="259.808" fill="none" stroke="#078a79" stroke-width="3.5"/>
+<circle r="225" fill="none" stroke="#d17a15" stroke-width="3" stroke-dasharray="10 7"/>
+<path d="M0 0L300 0 M0 0L225 -129.904" stroke="#526477" stroke-width="2" fill="none"/>
+<path d="M225 -129.904L300 0" stroke="#526477" stroke-width="2" fill="none"/>
+<path d="M216.34 -124.904L221.34 -116.244L230 -121.244" fill="none" stroke="#526477" stroke-width="1.6"/>
+<path d="M55 0 A55 55 0 0 0 47.631 -27.5" fill="none" stroke="#526477" stroke-width="1.5"/>
+<text x="64" y="-10" class="small">30°</text>
+<circle r="4" fill="#172c42"/>
+<text x="-27" y="25" class="label">C</text>
+<text x="311" y="29" class="label">P</text><text x="210" y="-149" class="label">H</text>
+<text x="90" y="28" class="small">R = 2Udc/3</text>
+<text x="75" y="-83" class="small" transform="rotate(-30 75 -83)">r = Udc/√3</text>
+<text x="277" y="-86" class="small" transform="rotate(60 277 -86)">R/2</text>
+<g fill="#334e68"><circle cx="300" cy="0" r="5"/><circle cx="150" cy="-259.808" r="5"/><circle cx="-150" cy="-259.808" r="5"/><circle cx="-300" cy="0" r="5"/><circle cx="-150" cy="259.808" r="5"/><circle cx="150" cy="259.808" r="5"/></g>
+<text x="306" y="-12" class="small">100</text><text x="125" y="-278" class="small">110</text><text x="-177" y="-278" class="small">010</text><text x="-342" y="-13" class="small">011</text><text x="-177" y="290" class="small">001</text><text x="125" y="290" class="small">101</text>
+</g>
+<rect x="810" y="147" width="535" height="595" rx="18" fill="white" stroke="#dce4ec"/>
+<text x="840" y="189" class="body" font-weight="700">先确定六边形的实际大小</text>
+<text x="840" y="228" class="label">100：桥臂电压 = (Udc, 0, 0)</text>
+<text x="840" y="264" class="label">星点电位 = (Udc + 0 + 0)/3</text>
+<text x="840" y="300" class="label">相电压 = (2Udc/3, −Udc/3, −Udc/3)</text>
+<text x="840" y="336" class="label">Clarke 后：(vα, vβ) = (2Udc/3, 0)</text>
+<text x="840" y="376" class="body" font-weight="700">边长 = 外接圆半径 R = 2Udc/3</text>
+<line x1="840" y1="403" x2="1315" y2="403" stroke="#dce4ec"/>
+<line x1="840" y1="441" x2="885" y2="441" stroke="#078a79" stroke-width="4"/>
+<text x="899" y="448" class="body" font-weight="700">SVPWM 内切圆</text>
+<text x="840" y="486" class="label">r = R cos30° = Udc/√3 ≈ 0.577Udc</text>
+<line x1="840" y1="525" x2="885" y2="525" stroke="#d17a15" stroke-width="3" stroke-dasharray="9 5"/>
+<text x="899" y="532" class="body" font-weight="700">SPWM 可用圆</text>
+<text x="840" y="570" class="label">半径 = Udc/2 = 0.500Udc</text>
+<text x="840" y="617" class="label">A = 圆半径 = 相电压基波峰值</text>
+<text x="840" y="653" class="label">线电压基波峰值 = √3 × 圆半径</text>
+<text x="840" y="700" class="body" font-weight="700">幅值提升：2/√3 − 1 ≈ 15.47%</text>
+<rect x="65" y="795" width="1280" height="85" rx="12" fill="#e9eef5"/>
+<text x="88" y="829" class="small">注意：若把六边形边长设为 Udc，必须检查是否使用了未乘 2/3 的投影坐标，不能直接当作相电压峰值。</text>
+<text x="88" y="861" class="small">本图为理想上限；当前工程为采样窗口限制占空比 ≤ 0.9，归一化幅值另取 SPWM 0.69、SVPWM 0.8。</text>
+<rect x="65" y="925" width="1280" height="570" rx="18" fill="white" stroke="#dce4ec"/>
+<text x="88" y="963" class="body" font-weight="700">电路参考点与矢量图符号一一对应</text>
+<text x="88" y="996" class="small muted">电压箭头统一从参考点指向被测点：例如 O → a 表示 vaO = va − vO；不是电流方向。</text>
+<g stroke="#526477" stroke-width="2" fill="none">
+<path d="M145 1050H630 M145 1385H630"/>
+<rect x="240" y="1080" width="100" height="72" rx="8" fill="#edf2f7"/>
+<rect x="410" y="1080" width="100" height="72" rx="8" fill="#edf2f7"/>
+<rect x="580" y="1080" width="100" height="72" rx="8" fill="#edf2f7"/>
+<path d="M290 1050V1080 M460 1050V1080 M630 1050V1080 M255 1152V1385 M425 1152V1385 M595 1152V1385"/>
+<path d="M290 1152V1200 M460 1152V1200 M630 1152V1200"/>
+<rect x="273" y="1200" width="34" height="80" fill="#edf2f7"/>
+<rect x="443" y="1200" width="34" height="80" fill="#edf2f7"/>
+<rect x="613" y="1200" width="34" height="80" fill="#edf2f7"/>
+<path d="M290 1280V1310H630V1280 M460 1280V1310"/>
+<path d="M118 1385V1050" marker-end="url(#arrow)"/>
+<path d="M200 1385V1175H286" stroke="#3269b2" marker-end="url(#arrow)"/>
+<path d="M710 1385V1310H466" stroke="#7c55a5" marker-end="url(#arrow)"/>
+<path d="M355 1310V1175H294" stroke="#078a79" marker-end="url(#arrow)"/>
+<path d="M460 1175V1168H294" stroke="#d17a15" marker-end="url(#arrow)"/>
+</g>
+<g fill="#172c42"><circle cx="290" cy="1175" r="4"/><circle cx="460" cy="1175" r="4"/><circle cx="630" cy="1175" r="4"/><circle cx="460" cy="1310" r="5"/><circle cx="145" cy="1385" r="4"/></g>
+<text x="149" y="1040" class="small">正母线 +</text><text x="135" y="1418" class="small">O 负母线（0 V）</text>
+<text x="251" y="1123" class="small">桥臂 A</text><text x="421" y="1123" class="small">桥臂 B</text><text x="591" y="1123" class="small">桥臂 C</text>
+<text x="304" y="1191" class="small">a</text><text x="474" y="1191" class="small">b</text><text x="644" y="1191" class="small">c</text>
+<text x="471" y="1340" class="small">N 悬浮星点</text>
+<text x="82" y="1230" class="small" transform="rotate(-90 82 1230)">Udc（V）</text>
+<text x="180" y="1280" class="small" fill="#3269b2" transform="rotate(-90 180 1280)">vaO（V）</text>
+<text x="378" y="1269" class="small" fill="#078a79" transform="rotate(-90 378 1269)">vaN（V）</text>
+<text x="365" y="1159" class="small" fill="#d17a15">vab（V）</text>
+<text x="733" y="1380" class="small" fill="#7c55a5" transform="rotate(-90 733 1380)">vNO（V）</text>
+<text x="88" y="1464" class="small muted">桥臂框表示连接正/负母线的两电平开关；三个矩形表示绕组。N 不与 O 连接。</text>
+<text x="790" y="1046" class="label" font-weight="700">电路图中的电压（单位 V）</text>
+<text x="790" y="1081" class="small">Udc：正母线相对负母线 O</text>
+<text x="790" y="1115" class="small">vaO：a 相输出相对 O，瞬时为 0 或 Udc</text>
+<text x="790" y="1149" class="small">vNO = (vaO + vbO + vcO)/3</text>
+<text x="790" y="1183" class="small">vaN = vaO − vNO：A 相绕组两端</text>
+<text x="790" y="1217" class="small">vab = vaN − vbN = vaO − vbO</text>
+<text x="790" y="1268" class="label" font-weight="700">上方 αβ 图中的幅值</text>
+<text x="790" y="1303" class="small">A（V）：旋转圆的半径 = 相电压基波峰值</text>
+<text x="790" y="1337" class="small">A_SPWM,max = Udc/2（橙色虚线圆）</text>
+<text x="790" y="1371" class="small">A_SVPWM,max = Udc/√3（绿色内切圆）</text>
+<text x="790" y="1405" class="small">M = A/(Udc/√3)：无量纲，不是新电压</text>
+<text x="790" y="1439" class="small">M_max：SPWM 为 √3/2；SVPWM 为 1</text>
+
+</svg>

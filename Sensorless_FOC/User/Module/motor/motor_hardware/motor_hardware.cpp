@@ -31,7 +31,7 @@ uint32_t count = 0;
         if (++speed_divider >= encoder_read_freq / motor_speed_calc_freq)
         {
             speed_divider = 0;
-            instance->CalcSpeed();
+            instance->Calc_Speed();
             count++;
         }
     
@@ -57,7 +57,7 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
     float i_1 = static_cast<float>(HAL_ADCEx_InjectedGetValue(&hadc1, ADC_INJECTED_RANK_1)) * adc_to_current - current_offset;
     float i_2 = static_cast<float>(HAL_ADCEx_InjectedGetValue(&hadc2, ADC_INJECTED_RANK_1)) * adc_to_current - current_offset;
     instance->Update_Rotor_Angle();
-    instance->CalcCurrent(i_1,i_2);
+    instance->Calc_Current(i_1,i_2);
     instance->Select_Ctrl_Type();
   }
 }
@@ -82,6 +82,29 @@ void Current_Sample_Init()
     HAL_ADCEx_InjectedStart(&hadc2);
     HAL_ADCEx_InjectedStart_IT(&hadc1);
 }
+
+
+void adc_offset_calibration(float *adc_offset_u,float *adc_offset_v)
+{
+  size_t adc_offset_calib_count = 512;
+  static float adc_offset_sum_u;
+  static float adc_offset_sum_v;
+
+  for (size_t i = 0; i < adc_offset_calib_count; i++)
+  {
+    HAL_ADC_Start(&hadc1);
+    HAL_ADC_Start(&hadc2);
+    HAL_ADC_PollForConversion(&hadc1, 10);
+    HAL_ADC_PollForConversion(&hadc2, 10);
+    adc_offset_sum_u += (HAL_ADC_GetValue(&hadc1) * (ADC_REFERENCE_VOLT / (1 << ADC_BITS)) - ADC_REFERENCE_VOLT / 2.0f);
+    adc_offset_sum_v += (HAL_ADC_GetValue(&hadc2) * (ADC_REFERENCE_VOLT / (1 << ADC_BITS)) - ADC_REFERENCE_VOLT / 2.0f);
+  }
+  *adc_offset_u = adc_offset_sum_u / adc_offset_calib_count;
+  *adc_offset_v = adc_offset_sum_v / adc_offset_calib_count;
+}
+
+
+
 
 
 /**

@@ -2,8 +2,96 @@
 #include "foc.hpp"
 #include "arm_math.h"
 #include "user_math.h"
-#include <stdbool.h>
+#include "config.h"
 
+
+
+
+
+
+/**
+ * @brief 获取 FOC 电压调制类的唯一实例
+ * @return FOC 电压调制类指针
+ * @note 单例在cpp里写会在此处创建，如果写在类里会在第一调用的地方出现，如果第一次调用时在中断或者回调里会出现问题，导致程序卡死
+ */
+Foc_c* Foc_c::GetInstance()     //单例模式，返回类的唯一实例
+{
+    static Foc_c instance;
+    return &instance;
+}
+/* 函数定义    ---------------------------------------------------------------------------------------------------------*/
+/***********************************************************************************************************************
+ * @brief FOC 电压调制类构造函数
+ *
+ * @note 无
+ **********************************************************************************************************************/
+Foc_c::Foc_c()
+{
+    pll_pid.init({SMO_PLL_KP, SMO_PLL_KI * MOTOR_ADC_DT, 0.0f, SMO_PLL_OMEGA_MAX});
+}
+
+/***********************************************************************************************************************
+* @brief FOC 电压调制类析构函数
+*
+* @note 写着玩的
+**********************************************************************************************************************/
+
+Foc_c::~Foc_c()
+{
+
+}
+
+
+
+bool Foc_c::SMO_Is_Ready( float openloop_speed_e)
+{
+    return fabsf(openloop_speed_e) > SMO_CHECK_READY_SPEED;
+}
+
+/**
+ * @brief 对 SMO 的 dq 反电动势滤波，按原工程阈值判断是否疑似失锁。
+ * @return true 表示 |Ed| > 0.4 V 或 |Eq| 低于切换反电动势参考幅值的 70%。
+ * @note 输入为 smo_hat_e_dq，结果保存至 smo_check_e_dq，单位均为 V。
+ *       d/q 各自使用独立滤波状态，系数为 0.005，首次调用直接采用输入。
+ *       应在无感闭环建立后按固定周期调用；滤波响应时间随调用周期变化。
+ *       本函数只返回检测结果，不切换模式或停止 PWM。
+ */
+bool Foc_c::SMO_Check_Lose()
+{
+    smo_check_e_dq.d = low_pass_filter(smo_hat_e_dq.d, &smo_check_d_filter);
+    smo_check_e_dq.q = low_pass_filter(smo_hat_e_dq.q, &smo_check_q_filter);
+
+    return fabsf(smo_check_e_dq.d) > 0.4f
+        || fabsf(smo_check_e_dq.q) < SMO_CHECK_READY_SPEED * PSI_F * 0.7f;
+}
+
+
+
+/**
+ * @brief 限制 dq 坐标系电压幅值，避免占空比超过约 0.9。
+ * @param d d 轴归一化电压指针，无量纲；基准 Vdc/sqrt(3)。
+ * @param q q 轴归一化电压指针，与 d 同基准。
+ * @param mode PWM 模式，FOC_PWM_SPWM 或 FOC_PWM_SVPWM。
+ * @return 返回缩放比例，1 表示未缩放，<1 表示已缩放。
+ */
+float Foc_c::PWM_Limit_Voltage(float *d, float *q, int mode)
+{
+    pwm_mode = mode;
+    voltage_limit = mode == FOC_PWM_SPWM ? 0.69f : 0.8f;
+    requested_d = *d;
+    requested_q = *q;
+    scale = 1.0f;           //0.5+0.69/sqrt(3)≈0.9，0.5+0.8/2=0.9
+    magnitude = hypotf(*d, *q);
+    if (magnitude > voltage_limit)
+    {
+        scale = voltage_limit / magnitude;
+        *d *= scale;
+        *q *= scale;
+    }
+    voltage_d = *d;
+    voltage_q = *q;
+    return scale;
+}
 
 
 /**
@@ -14,13 +102,10 @@
  * @param d_u 输出 U 相上桥臂占空比的指针。
  * @param d_v 输出 V 相上桥臂占空比的指针。
  * @param d_w 输出 W 相上桥臂占空比的指针。
- * @note 输入须为有限值，输出指针须有效。sqrt(d*d+q*q) <= 1 时，
- *       全角度处于线性调制范围，理想输出为 [0,1]（浮点计算可能略有误差）。
- *       幅值 1 对应基波相电压峰值 Vdc/sqrt(3)，SPWM 的上限则为 Vdc/2。
- *       当前仅分别限制 d、q 到 [-1,1]，未进行矢量幅值及输出占空比限幅；
- *       分别限幅不能保证总幅值 <= 1，调用者须保证该条件，避免过调制。
+ * @note 输入须为有限值，输出指针须有效。幅值 1 对应基波相电压峰值 Vdc/sqrt(3)。
+ *       逆 Park 前将矢量幅值限制到 0.8，使对称零矢量分配的占空比不超过约 0.9。
  */
-void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
+void Foc_c::SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
 {
     SVPWM_Calc_SinCos(arm_sin_f32(phi), arm_cos_f32(phi), d, q, d_u, d_v, d_w);
 }
@@ -31,26 +116,21 @@ void SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
  * @param cos_phi 同一电角度的余弦值，应满足 sin_phi^2+cos_phi^2 约为 1。
  * @note d、q 及三相输出指针的含义、输入范围与 SVPWM_Calc 相同。
  */
-void SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w)
+void Foc_c::SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w)
 {
-    // 将 dq 矢量幅值限制到 1，同比分配 d、q，保持电压矢量方向。
-    float magnitude = hypotf(d, q);
-    if (magnitude > 1.0f)
-    {
-        d /= magnitude;
-        q /= magnitude;
-    }
+    PWM_Limit_Voltage(&d, &q, FOC_PWM_SVPWM);
+    sin_value = sin_phi;
+    cos_value = cos_phi;
+    u = v = w = 0.0f;
     // 六个非零电压矢量对应的上桥臂开关状态，1 表示上管导通。
-    const int v[6][3] = {{1, 0, 0},   
+    static const int switch_states[6][3] = {{1, 0, 0},   
                          {1, 1, 0}, 
                          {0, 1, 0}, 
                          {0, 1, 1}, 
                          {0, 0, 1}, 
                          {1, 0, 1}};   
     // K = 4A + 2B + C  查找表
-    const int K_to_sector[] = {4, 6, 5, 5, 3, 1, 2, 2};  
-    float alpha = 0;
-    float beta = 0;
+    static const int K_to_sector[] = {4, 6, 5, 5, 3, 1, 2, 2};  
     // 反 Park 变换：将 dq 调制指令转换到静止 αβ 坐标系，phi 单位 rad
     /*
         alpha = d * cos_phi - q * sin_phi;
@@ -63,21 +143,21 @@ void SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_
     bool C = alpha > 0;
 
     int K = 4 * A + 2 * B + C;
-    int sector = K_to_sector[K];  //扇区
+    sector = K_to_sector[K];  //扇区
 
     // 下标 0～6 对应 0°～360°，替代每周期四次固定扇区角的三角函数计算。
     static const float sin_sector[7] = {0.0f, 0.8660254037844386f, 0.8660254037844386f,
                                       0.0f, -0.8660254037844386f, -0.8660254037844386f, 0.0f};
     static const float cos_sector[7] = {1.0f, 0.5f, -0.5f, -1.0f, -0.5f, 0.5f, 1.0f};
     // t_m、t_n：所在扇区两个相邻非零矢量的作用时间 / PWM 周期。
-    float t_m = sin_sector[sector] * alpha - cos_sector[sector] * beta;
-    float t_n = beta * cos_sector[sector - 1] - alpha * sin_sector[sector - 1];
-    float t_0 = 1 - t_m - t_n;  // 零矢量总作用时间 / PWM 周期，三者之和为 1
+    t_m = sin_sector[sector] * alpha - cos_sector[sector] * beta;
+    t_n = beta * cos_sector[sector - 1] - alpha * sin_sector[sector - 1];
+    t_0 = 1 - t_m - t_n;  // 零矢量总作用时间 / PWM 周期，三者之和为 1
 
     // 将零矢量时间均分给 000、111，得到各上桥臂导通时间比例。
-    *d_u = t_m * v[sector - 1][0] + t_n * v[sector % 6][0] + t_0 / 2;
-    *d_v = t_m * v[sector - 1][1] + t_n * v[sector % 6][1] + t_0 / 2;
-    *d_w = t_m * v[sector - 1][2] + t_n * v[sector % 6][2] + t_0 / 2;
+    *d_u = duty_u = t_m * switch_states[sector - 1][0] + t_n * switch_states[sector % 6][0] + t_0 / 2;
+    *d_v = duty_v = t_m * switch_states[sector - 1][1] + t_n * switch_states[sector % 6][1] + t_0 / 2;
+    *d_w = duty_w = t_m * switch_states[sector - 1][2] + t_n * switch_states[sector % 6][2] + t_0 / 2;
 
 }
 
@@ -88,39 +168,35 @@ void SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_
  * @param phi 电角度，单位 rad。
  * @param d d 轴电压，以 Vdc/sqrt(3) 为基准归一化。
  * @param q q 轴电压，与 d 使用相同基准。
- * @note 输入须为有限值，输出指针须有效；幅值超过 sqrt(3)/2 时同比例缩小。
- *       输出为 [0,1] 三相上桥臂占空比。
+ * @note 输入须为有限值，输出指针须有效；矢量幅值超过 0.69 时同比例缩小。
+ *       三相上桥臂占空比约为 [0.102,0.898]。
  */
-void SPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
+void Foc_c::SPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
 {
     SPWM_Calc_SinCos(arm_sin_f32(phi), arm_cos_f32(phi), d, q, d_u, d_v, d_w);
 }
 
 // sin_phi、cos_phi 来自同一电角度，可复用 Park 变换结果。
-void SPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q,
+void Foc_c::SPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q,
                      float *d_u, float *d_v, float *d_w)
 {
-    const float limit = SQRT3 * 0.5f;
-    float magnitude = hypotf(d, q);      //sqrtf(d * d + q * q);
-    if (magnitude > limit)
-    {
-        float scale = limit / magnitude;
-        d *= scale;
-        q *= scale;
-    }
-    float alpha, beta;
+    PWM_Limit_Voltage(&d, &q, FOC_PWM_SPWM);
+    sin_value = sin_phi;
+    cos_value = cos_phi;
+    sector = 0;
+    t_m = t_n = t_0 = 0.0f;
     arm_inv_park_f32(d, q, &alpha, &beta, sin_phi, cos_phi);
     // 等幅值 Clarke 逆变换，三相电压以 Vdc/sqrt(3) 归一化。
-    float u = alpha;
-    float v = (SQRT3 * beta - alpha) * 0.5f;
-    float w = -(SQRT3 * beta + alpha) * 0.5f;
+    u = alpha;
+    v = (SQRT3 * beta - alpha) * 0.5f;
+    w = -(SQRT3 * beta + alpha) * 0.5f;
     // 电压除以 Vdc 后加 50% 偏置，限幅消除浮点舍入越界。
-    *d_u = user_val_limit(0.5f + u / SQRT3, 0.0f, 1.0f);
-    *d_v = user_val_limit(0.5f + v / SQRT3, 0.0f, 1.0f);
-    *d_w = user_val_limit(0.5f + w / SQRT3, 0.0f, 1.0f);
+    *d_u = duty_u = user_val_limit(0.5f + u / SQRT3, 0.0f, 1.0f);
+    *d_v = duty_v = user_val_limit(0.5f + v / SQRT3, 0.0f, 1.0f);
+    *d_w = duty_w = user_val_limit(0.5f + w / SQRT3, 0.0f, 1.0f);
 }
 
-void PWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
+void Foc_c::PWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
 {
 #if FOC_PWM_MODE == FOC_PWM_SPWM
     SPWM_Calc(phi, d, q, d_u, d_v, d_w);
@@ -129,7 +205,7 @@ void PWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)
 #endif
 }
 
-void PWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q,
+void Foc_c::PWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q,
                     float *d_u, float *d_v, float *d_w)
 {
 #if FOC_PWM_MODE == FOC_PWM_SPWM
@@ -138,5 +214,117 @@ void PWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q,
     SVPWM_Calc_SinCos(sin_phi, cos_phi, d, q, d_u, d_v, d_w);
 #endif
 }
+
+
+
+
+
+
+/* ---------------------------------------------------滑膜观测器相关函数------------------------------------------------------*/
+
+
+void Foc_c::Smo_Var_Init()
+{
+    smo_i_decay = expf(-(MOTOR_RS * MOTOR_ADC_DT) / MOTOR_LS);
+    smo_i_drive_gain = (1.0f - smo_i_decay) / MOTOR_RS;
+    smo_e_alpha_filter = {0.0f, 0.0f, smo_e_alpha_filter.alpha, false};
+    smo_e_beta_filter = {0.0f, 0.0f, smo_e_beta_filter.alpha, false};
+    smo_hat_e_ab = {0.0f, 0.0f};
+    smo_check_e_dq = {0.0f, 0.0f};
+    smo_check_d_filter = {0.0f, 0.0f, smo_check_d_filter.alpha, false};
+    smo_check_q_filter = {0.0f, 0.0f, smo_check_q_filter.alpha, false};
+    pll_pid.init(); // 保留已配置的增益，复位 PI 历史
+    pll_hat_theta_e = 0.0f;
+    pll_hat_speed_e = 0.0f;
+    pll_theta_err = 0.0f;
+}
+
+
+/**
+ *  @brief 滑膜观测器，估计电机反电动势。
+ */
+void Foc_c::Smo(AbAxis motor_i_ab , AbAxis motor_u_ab)
+{
+    // 算实际电流与估计电流的误差
+    smo_tilde_i_ab.alpha = motor_i_ab.alpha - smo_hat_i_ab.alpha;
+    smo_tilde_i_ab.beta = motor_i_ab.beta - smo_hat_i_ab.beta;
+
+    // 根据误差生成校正电压 z   展开的sat函数，减少计算量
+    if (smo_tilde_i_ab.alpha > SMO_SAT_A )
+        smo_z_ab.alpha = -SMO_K;
+    else if (smo_tilde_i_ab.alpha < -SMO_SAT_A )
+        smo_z_ab.alpha = SMO_K;
+    else
+        smo_z_ab.alpha = -(SMO_K / SMO_SAT_A ) * smo_tilde_i_ab.alpha;
+
+    if (smo_tilde_i_ab.beta > SMO_SAT_A )
+        smo_z_ab.beta = -SMO_K;
+    else if (smo_tilde_i_ab.beta < -SMO_SAT_A )
+        smo_z_ab.beta = SMO_K;
+    else
+        smo_z_ab.beta = -(SMO_K / SMO_SAT_A ) * smo_tilde_i_ab.beta;
+
+    // 可以直接用sat函数，但是上述展开后能减少计算量
+    // smo_z_ab.alpha = -SMO_K * sat(smo_tilde_i_ab.alpha / SMO_SAT_A );
+    // smo_z_ab.beta = -SMO_K * sat(smo_tilde_i_ab.beta / SMO_SAT_A );
+
+    // 更新下一时刻的估计电流
+    smo_hat_i_ab.alpha = smo_i_decay * smo_hat_i_ab.alpha + smo_i_drive_gain * (motor_u_ab.alpha - smo_z_ab.alpha);
+    smo_hat_i_ab.beta = smo_i_decay * smo_hat_i_ab.beta + smo_i_drive_gain * (motor_u_ab.beta - smo_z_ab.beta);
+
+    // 对应步骤将$z_\alpha$输入低通滤波得到并更新$\hat{e_\alpha}$
+    smo_hat_e_ab.alpha = low_pass_filter(smo_z_ab.alpha, &smo_e_alpha_filter);
+    smo_hat_e_ab.beta = low_pass_filter(smo_z_ab.beta, &smo_e_beta_filter);
+}
+
+
+/* ---------------------------------------------------滑膜观测器相关函数------------------------------------------------------*/
+
+/* ---------------------------------------------------PLL锁相环函数------------------------------------------------------*/
+
+/**
+ * @brief 用 SMO 反电动势进行 PLL 锁相，更新估计电角速度与电角度。
+ * @note 无显式参数；输入为 smo_hat_e_ab，单位 V，由 Smo() 更新。
+ *       pll_hat_speed_e 单位 rad/s，pll_hat_theta_e 单位 rad，范围 [0, 2π)。
+ *       按 MOTOR_ADC_DT 周期调用；应在反电动势足够时使用，非零速定位算法。
+ *       下标 est 表示估计值，Ts 为控制周期，ε 为分母正则项，I 为 PI 积分状态。
+ *       鉴相误差无量纲；估计速度接近实际速度时，小角度误差下有：
+ *       err = −ed_est / (ωe_est × ψf + ε) ≈ sin(θe − θe_est) ≈ θe − θe_est
+ *       本工程 PID 的 Ki 为离散系数，配置值 Ki_discrete = SMO_PLL_KI × Ts。
+ *       下式 Ki 为连续积分增益（SMO_PLL_KI），实际 PID 内不再额外乘 Ts：
+ *       I[k+1]      = clip(I[k] + Ki × Ts × err[k], −ωmax, +ωmax)
+ *       ωe_est[k+1] = clip(I[k+1] + Kp × err[k], −ωmax, +ωmax)
+ *       θe_est[k+1] = wrap(θe_est[k] + ωe_est[k+1] × Ts, 0, 2π)
+ *       clip 表示上下限截断，wrap 表示按 2π 回绕到 [0, 2π)。
+ *       开环交接时，应同步设置 pll_hat_theta_e、pll_hat_speed_e 和 pll_pid.integral。
+ */
+void Foc_c::PLL()
+{
+    int hat_theta_hex = rad_to_index(pll_hat_theta_e);
+    float sin_theta = sin_table(hat_theta_hex);
+    float cos_theta = cos_table(hat_theta_hex);
+
+    arm_park_f32(smo_hat_e_ab.alpha,
+                 smo_hat_e_ab.beta,
+                 &smo_hat_e_dq.d,
+                 &smo_hat_e_dq.q,
+                 sin_theta,
+                 cos_theta);
+
+    // err = -ed_hat / (omega_hat * psi_f + epsilon)，负号与当前 Park 定义配套。
+    pll_theta_err = -smo_hat_e_dq.d / (pll_hat_speed_e * PSI_F + 1e-6f); // 1e-6f是为了防止除以0
+
+    // PID 内部同时限制积分及输出，无需再手动 clamp；Kd 为 0，即 PI。
+    pll_hat_speed_e = pll_pid.calc(pll_theta_err, SMO_PLL_OMEGA_MAX);
+
+    //角度周期化到0到2pi之间
+    pll_hat_theta_e = loop_fp32_constrain(pll_hat_theta_e + pll_hat_speed_e * MOTOR_ADC_DT, 0.0f, 2.0f * PI);
+    if (pll_hat_theta_e >= 2.0f * PI)
+        pll_hat_theta_e = 0.0f; // 现有循环限幅保留上端点，这里严格统一为 [0,2π)。
+}
+
+/* ---------------------------------------------------PLL锁相环函数------------------------------------------------------*/
+
+
 
 
