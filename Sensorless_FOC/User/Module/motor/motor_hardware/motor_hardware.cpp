@@ -12,6 +12,15 @@
  #include "user_math.h"
  #include "../../dwt/dwt_timer.hpp"
 
+namespace
+{
+constexpr uint32_t adc_offset_sample_count = 512U;
+constexpr uint32_t adc_offset_timeout_ms = 1000U;
+constexpr float adc_to_voltage = ADC_REFERENCE_VOLT / ((1U << ADC_BITS) - 1U);
+// 开机只校准一次，中断写入完成标志，初始化函数等待。
+volatile bool adc_offset_done = false;
+}
+
 
 /**
  * @brief TIM3 以 4 kHz 启动 SPI；每四次中断按 1 kHz 计算速度。
@@ -46,16 +55,25 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
   if (hadc->Instance == ADC1)
   {
     adc_count++;
+    // 必须先于 IsReady 判断：初始化期间也要累计同步注入采样。
+    if (!adc_offset_done)
+    {
+        adc_offset_calibration();
+        return; // 校准期间不执行控制输出。
+    }
     Motor_c* instance = Motor_c::GetInstance();
     if (!instance->IsReady())
     {
         return; // 初始化和零点校准期间不执行闭环，不覆盖对齐占空比
     }
     // 编译期合并 ADC 电压、采样电阻和放大倍数，运行时只需乘法和减法；单位 A。
-    constexpr float adc_to_current = ADC_REFERENCE_VOLT / (((1U << ADC_BITS) - 1U) * R_SHUNT * OP_GAIN);
+    constexpr float adc_to_current = adc_to_voltage / (R_SHUNT * OP_GAIN);
     constexpr float current_offset = ADC_REFERENCE_VOLT * 0.5f / (R_SHUNT * OP_GAIN);
     float i_1 = static_cast<float>(HAL_ADCEx_InjectedGetValue(&hadc1, ADC_INJECTED_RANK_1)) * adc_to_current - current_offset;
     float i_2 = static_cast<float>(HAL_ADCEx_InjectedGetValue(&hadc2, ADC_INJECTED_RANK_1)) * adc_to_current - current_offset;
+    // adc_offset 为电压零偏，V；换算为 A 后补偿对应相电流。
+    i_1 -= instance->adc_offset.u / (R_SHUNT * OP_GAIN);
+    i_2 -= instance->adc_offset.v / (R_SHUNT * OP_GAIN);
     instance->Update_Rotor_Angle();
     instance->Calc_Current(i_1,i_2);
 #if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
@@ -87,23 +105,39 @@ void Current_Sample_Init()
 }
 
 
-void adc_offset_calibration(float *adc_offset_u,float *adc_offset_v)
+void adc_offset_calibration()
 {
-  size_t adc_offset_calib_count = 512;
-  static float adc_offset_sum_u;
-  static float adc_offset_sum_v;
+    // 仅由 ADC1 注入回调调用；静态变量保留跨中断累计值，上电初值为零。
+    static uint32_t adc_offset_count = 0;
+    static uint32_t adc_offset_sum_u = 0;
+    static uint32_t adc_offset_sum_v = 0;
+    if (adc_offset_done) return;
 
-  for (size_t i = 0; i < adc_offset_calib_count; i++)
-  {
-    HAL_ADC_Start(&hadc1);
-    HAL_ADC_Start(&hadc2);
-    HAL_ADC_PollForConversion(&hadc1, 10);
-    HAL_ADC_PollForConversion(&hadc2, 10);
-    adc_offset_sum_u += (HAL_ADC_GetValue(&hadc1) * (ADC_REFERENCE_VOLT / (1 << ADC_BITS)) - ADC_REFERENCE_VOLT / 2.0f);
-    adc_offset_sum_v += (HAL_ADC_GetValue(&hadc2) * (ADC_REFERENCE_VOLT / (1 << ADC_BITS)) - ADC_REFERENCE_VOLT / 2.0f);
-  }
-  *adc_offset_u = adc_offset_sum_u / adc_offset_calib_count;
-  *adc_offset_v = adc_offset_sum_v / adc_offset_calib_count;
+    adc_offset_sum_u += HAL_ADCEx_InjectedGetValue(&hadc1, ADC_INJECTED_RANK_1);
+    adc_offset_sum_v += HAL_ADCEx_InjectedGetValue(&hadc2, ADC_INJECTED_RANK_1);
+    if (++adc_offset_count >= adc_offset_sample_count)
+    {
+        Motor_c* instance = Motor_c::GetInstance();
+        instance->adc_offset.u = (static_cast<float>(adc_offset_sum_u) / adc_offset_sample_count)
+                                 * adc_to_voltage - ADC_REFERENCE_VOLT * 0.5f;
+        instance->adc_offset.v = (static_cast<float>(adc_offset_sum_v) / adc_offset_sample_count)
+                                 * adc_to_voltage - ADC_REFERENCE_VOLT * 0.5f;
+        adc_offset_done = true; // 先算好两路电压零偏，再通知等待方。
+    }
+}
+
+bool Wait_Adc_Offset_Complete()
+{
+    // 仅初始化主循环调用，中断保持开启；此处只等待，不启动 PWM 或复位累计值。
+    const uint32_t start_tick = HAL_GetTick();
+    while (!adc_offset_done)
+    {
+        if (HAL_GetTick() - start_tick >= adc_offset_timeout_ms)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 

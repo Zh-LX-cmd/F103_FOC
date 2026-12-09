@@ -146,6 +146,8 @@ class Motor_c
         float encoder_angle_last_ = 0.0f;
         bool angle_initialized_ = false;
         bool initialized_ = false;
+        bool encoder_init_ok_ = false; // 编码器初始化结果，与总就绪状态一起观察
+        bool adc_offset_ready_ = false; // 初始化等待零偏采集的结果；超时为 false
         Motor_c();                 //私有化构造函数
         ~Motor_c();
 

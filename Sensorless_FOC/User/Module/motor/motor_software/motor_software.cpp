@@ -80,10 +80,12 @@ void Motor_c::Motor_Init()
     controller_.cascade_pid.pid_torque_d.init(Cascade_PID_Config::torque_d);
     controller_.cascade_pid.pid_torque_q.init(Cascade_PID_Config::torque_q);
     Speed_Init(); // 先启动 TIM3，编码器初始化等待和零点校准期间才有新帧
-    if (!mt6701_->MT6701_Init()) return;
+    encoder_init_ok_ = mt6701_->MT6701_Init();
+    if (!encoder_init_ok_) return;
     Current_Sample_Init();
-    adc_offset_calibration(&adc_offset.u,&adc_offset.v);  //零飘计算
-    PWM_Init();
+    PWM_Init(); // 零占空比启动 TIM1，触发同步注入采样。
+    adc_offset_ready_ = Wait_Adc_Offset_Complete();
+    if (!adc_offset_ready_) return; // 超时不对齐、不进入运行态，保持零输出。
     foc_->sensorless_control_state = sensorless_control_state_d; // 进入 d 轴对齐和零点校准阶段
     Calibrate_Zero_Angle();
     foc_->sensorless_control_state = sensorless_control_state_openloop; // 校准完成，准备开环拖动
