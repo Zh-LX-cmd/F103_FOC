@@ -227,6 +227,10 @@ void Foc_c::Smo_Var_Init()
 {
     smo_i_decay = expf(-(MOTOR_RS * MOTOR_ADC_DT) / MOTOR_LS);
     smo_i_drive_gain = (1.0f - smo_i_decay) / MOTOR_RS;
+    smo_hat_i_ab = {0.0f, 0.0f};
+    smo_tilde_i_ab = {0.0f, 0.0f};
+    smo_z_ab = {0.0f, 0.0f};
+    smo_hat_e_dq = {0.0f, 0.0f};
     smo_e_alpha_filter = {0.0f, 0.0f, smo_e_alpha_filter.alpha, false};
     smo_e_beta_filter = {0.0f, 0.0f, smo_e_beta_filter.alpha, false};
     smo_hat_e_ab = {0.0f, 0.0f};

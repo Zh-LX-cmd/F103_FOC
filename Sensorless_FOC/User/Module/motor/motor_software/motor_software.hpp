@@ -65,21 +65,24 @@ class Motor_c
         float rotor_angle_mech = 0 ;       // 相对校准零点的机械角，rad，范围 [-π, π]
         float rotor_angle_mech_zero = 0 ;  //转子机械零点对应的角度 单位：弧度
         float rotor_angle_elec = 0 ;       //转子电角度   单位：弧度
-
-        float rotor_speed = 0 ;            //转子速度RPM
+        float rotor_speed = 0 ;            // 速度环反馈，RPM，来源由 MOTOR_FEEDBACK_MODE 选择
+        float encoder_speed = 0.0f;        // 编码器机械速度，RPM，两种反馈模式下均更新，供对比
+        /****角度制调试时观察 *****/
+        float ang_mech_target_deg = 0 ;   //转子机械目标角度 
+        float ang_mech_deg = 0;           //转子机械角度，单位：°
+        float ang_mech_zero_deg = 0;      //转子机械零点对应的角度，单位：°
+        float ang_elec_deg = 0;           //转子电角度，单位：°
+        /**********开环使用的*************/
         int8_t openloop_dir = 1; // 开环输出方向，仅取 +1 正转、-1 反转
         float openloop_speed_e = 0.0f; // 开环输出速度，单位弧度每秒，正数表示正转，负数表示反转
         float openloop_theta_e = 0.0f; // 开环输出电角度，单位弧度，范围 [0, 2π)
         float openloop_vf_output = 0.0f; // 开环 q 轴电压，以 U_BUS/sqrt(3) 归一化，无量纲
         float openloop_iq_ref = 0.0f; // 开环 q 轴目标电流，A
 
-        /****角度制调试时观察 *****/
-        float ang_mech_target_deg = 0 ;   //转子机械目标角度 
-        float ang_mech_deg = 0;           //转子机械角度，单位：°
-        float ang_mech_zero_deg = 0;      //转子机械零点对应的角度，单位：°
-        float ang_elec_deg = 0;           //转子电角度，单位：°
+
         /*************查表使用的索引****************/
         int16_t control_angle_index = 0;  //电角度查表使用的索引，范围 0~2047 对应角度0~2π
+
         DqAxis motor_i_dq_target = {0.0f, 0.0f}; // 独立力矩模式 d/q 电流设定目标，单位 A，供与 motor_i_dq 比较
         LowPassFilter_t speed_filter = {0.0f, 0.0f, 0.5f, false}; // 速度滤波，单位 RPM
         LowPassFilter_t id_filter = {0.0f, 0.0f, 0.1f, false};    // d 轴电流滤波，单位 A
@@ -110,11 +113,12 @@ class Motor_c
         void Calc_Speed();
         void Calc_Current(float motor_i_u , float motor_i_v);
         void Calc_UV_Alpha_Beta();
+        void Update_Sensorless_Observer(); // 每个 ADC 周期一次，使用上一周期输出电压
         void Update_Rotor_Angle();
-        void Foc_Step(float d ,  float q , float rotor_rad);
+        void Foc_Step(float d, float q); // 复用本周期电流 Park 的角度索引与正余弦
         void Switch_To_Sensorless_ClosedLoop();
         void Check_Smo_Lose(); // 无感闭环进入 500 ms 后检测失锁，异常时停机
-        void Process_Sensorless_State();
+        void Update_Control_Angle(); // 仅选择控制角度并查表，停机时仍供电流计算使用
         
         float Position_Loop(float rad, float output_limit);
         float Speed_Loop(float speed_rpm, float output_limit);
@@ -131,11 +135,11 @@ class Motor_c
         void Select_Ctrl_Type();
         void Motor_Disable(); // 清零 PWM 和全部 PID 历史，保留增益
     private:
+        bool sensorless_restart_pending_ = true;
         uint32_t sensorless_closedloop_tick_ = 0;
         bool smo_check_started_ = false;
         
         Motor_Control_Type last_control_type_ = control_type_null; // 检测进入或退出 IF
-        float park_angle_ = 0.0f; // 最近一次 Park 变换使用的电角度，rad
         float park_sin_ = 0.0f;   // 供同角度反 Park 变换复用
         float park_cos_ = 1.0f;
         bool park_sincos_valid_ = false; // 首次电流计算前不能复用缓存

@@ -53,6 +53,9 @@ void Motor_c::Motor_Init()
 {
     if (IsReady()) return;
     foc_ = Foc_c::GetInstance();
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    foc_->Smo_Var_Init();
+#endif
     controller_.context.type = control_type_null;
     controller_.context.position = deg2rad(motor_default_position_deg);
     controller_.context.speed = motor_default_speed_rpm;
@@ -62,6 +65,7 @@ void Motor_c::Motor_Init()
     angle_initialized_ = false;
     encoder_angle_last_ = 0.0f;
     rotor_speed = 0.0f;
+    encoder_speed = 0.0f;
     speed_filter = {0.0f, 0.0f, speed_filter.alpha, false};
     id_filter = {0.0f, 0.0f, id_filter.alpha, false};
     iq_filter = {0.0f, 0.0f, iq_filter.alpha, false};
@@ -133,14 +137,21 @@ void Motor_c::Calc_Speed()
     {
         encoder_angle_last_ = encoder_angle_now;
         angle_initialized_ = true;
-        return;
+    }
+    else
+    {
+        float diff_angle = loop_fp32_constrain(encoder_angle_now - encoder_angle_last_, -PI, PI);
+        encoder_angle_last_ = encoder_angle_now;
+        float _motor_speed = diff_angle * motor_speed_calc_freq * rad2rpm; // 机械转速，单位 RPM
+        encoder_speed = low_pass_filter(_motor_speed, &speed_filter);
     }
 
-    float diff_angle = loop_fp32_constrain(encoder_angle_now - encoder_angle_last_, -PI, PI);
-    encoder_angle_last_ = encoder_angle_now;
-    float _motor_speed = diff_angle * motor_speed_calc_freq * rad2rpm; // 机械转速，单位 RPM
-    
-    rotor_speed = low_pass_filter(_motor_speed, &speed_filter);
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    // 编码器继续计算供对比，速度环仍使用 PLL 估计速度。
+    rotor_speed = sensorless_restart_pending_ ? 0.0f : foc_->pll_hat_speed_e / POLE_PAIRS * rad2rpm;
+#else
+    rotor_speed = encoder_speed;
+#endif
 }
 
 void Motor_c::Calc_Current(float motor_i_u , float motor_i_v)
@@ -155,11 +166,7 @@ void Motor_c::Calc_Current(float motor_i_u , float motor_i_v)
     // i_alpha = i_u
     // i_beta  = (i_u + 2 * i_v) / sqrt(3)
     arm_clarke_f32(motor_i_uvw.u, motor_i_uvw.v, &motor_i_ab.alpha, &motor_i_ab.beta);
-    park_angle_ = controller_.context.type == control_type_openloop_If                 // 开环 IF 模式使用开环电角度，闭环模式使用编码器电角度
-        ? openloop_theta_e : rotor_angle_elec;
-    park_sin_ = arm_sin_f32(park_angle_);
-    park_cos_ = arm_cos_f32(park_angle_);
-    park_sincos_valid_ = true;
+    Update_Control_Angle();
     float _motor_i_d;
     float _motor_i_q;
     arm_park_f32(motor_i_ab.alpha, motor_i_ab.beta, &_motor_i_d, &_motor_i_q, park_sin_, park_cos_);
@@ -176,25 +183,47 @@ void Motor_c::Calc_UV_Alpha_Beta()
     arm_clarke_f32(u_u, u_v, &motor_u_ab.alpha, &motor_u_ab.beta);
 }
 
+void Motor_c::Update_Sensorless_Observer()
+{
+    if (!IsReady() || controller_.context.type == control_type_null
+        || sensorless_restart_pending_) return;
+    if (foc_->sensorless_control_state != sensorless_control_state_openloop
+        && foc_->sensorless_control_state != sensorless_control_state_closeloop) return;
+    // 新电流对应此前输出的电压；此时尚未计算本周期的新占空比。
+    Calc_UV_Alpha_Beta();
+    foc_->Smo(motor_i_ab, motor_u_ab);
+    foc_->PLL();
+}
+
 /**
  * @brief 开环切入
  */
 void Motor_c::Switch_To_Sensorless_ClosedLoop()
 {
-    if (!IsReady() || controller_.context.type == control_type_null) return;
-    if(foc_->sensorless_control_state == sensorless_control_state_openloop &&foc_->SMO_Is_Ready(openloop_speed_e))
+    // 初始化完成后才允许访问观测器并执行交接。
+    if (!IsReady()) return;
+
+    // 启动复位已完成。
+    if (!sensorless_restart_pending_               // 当前指令仍为 VF 或 IF 开环拖动。
+        && (controller_.context.type == control_type_openloop_vf|| controller_.context.type == control_type_openloop_If)        // 无感状态仍处于开环，尚未交接。
+        && foc_->sensorless_control_state == sensorless_control_state_openloop
+        && foc_->SMO_Is_Ready(openloop_speed_e))      // 开环指令速度已超过切换阈值，不代表已经检测到 PLL 锁定。
     {
+        const uint32_t irq_mask = __get_PRIMASK();
+        __disable_irq(); // 仅满足交接条件时进入临界区，不在开环爬升期间反复屏蔽。
         foc_->smo_hat_e_dq.d = 0;
         foc_->smo_hat_e_dq.q = openloop_dir * SMO_CHECK_READY_SPEED * PSI_F;
         foc_->pll_hat_theta_e = openloop_theta_e;
         foc_->pll_hat_speed_e = openloop_speed_e;
         foc_->pll_pid.integral = openloop_speed_e;                    //第一次估算时 估算速度等于开环速度等于积分值
+        rotor_speed = openloop_speed_e / POLE_PAIRS * rad2rpm;
+        controller_.context.speed = openloop_dir * SENSORLESS_TARGET_SPEED_RPM; // 带方向的无感目标速度，RPM
         sensorless_closedloop_tick_ = HAL_GetTick();
         smo_check_started_ = true;
         foc_->sensorless_control_state = sensorless_control_state_closeloop;
 
         controller_.context.type = control_type_speed_torque; // 切换到闭环后，默认使用速度-力矩模式
-
+        __set_PRIMASK(irq_mask);
     }
 }
 
@@ -232,31 +261,43 @@ void Motor_c::Check_Smo_Lose()
     }
 }
 
-void Motor_c::Process_Sensorless_State()
+/**
+ * @brief 按控制方式选择电角度，更新查表索引与 Park/逆 Park 共用的正余弦。
+ * @note 无感 null、d 状态使用固定电角度 0；此时 dq 相对于固定对齐轴。
+ *       只更新计算角度，不改变运行状态或 PWM，不阻止电流计算。
+ */
+void Motor_c::Update_Control_Angle()
 {
-    if (!IsReady()) return;
-    // 停机指令优先于无感状态，禁止继续执行开环启动。
-    if (controller_.context.type == control_type_null)
-    {
-        Motor_Disable();
-        return;
-    }
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    float angle = 0.0f;
     switch (foc_->sensorless_control_state)
     {
     case sensorless_control_state_openloop:
-        if (controller_.context.type == control_type_openloop_vf)
-        Openloop_VF_Control();
-        else
-        Openloop_IF_Control();
-        control_angle_index = rad_to_index(openloop_theta_e);       //开环角度索引
+        angle = openloop_theta_e;
         break;
     case sensorless_control_state_closeloop:
-        control_angle_index = rad_to_index(foc_->pll_hat_theta_e);  //滑膜观测器的闭环角度索引
+        angle = foc_->pll_hat_theta_e;
         break;
+    case sensorless_control_state_null:
+    case sensorless_control_state_d:
     default:
-        return;
+        angle = 0.0f; // 未运行时仍计算固定坐标系下的 dq 电流
+        break;
     }
-
+#else
+    float angle = rotor_angle_elec; // 编码器已完成减零点、乘极对数，单位 rad
+    if (controller_.context.type == control_type_openloop_vf
+             || controller_.context.type == control_type_openloop_If)
+    {
+        angle = openloop_theta_e; // 显式 VF/IF 测试模式同样使用开环角度
+    }
+#endif
+    // 先回绕到非负角度，避免负角度直接转整数时向零截断。
+    angle = loop_fp32_constrain(angle, 0.0f, 2.0f * PI);
+    control_angle_index = rad_to_index(angle);
+    park_sin_ = sin_table(control_angle_index);
+    park_cos_ = cos_table(control_angle_index);
+    park_sincos_valid_ = true;
 }
 
 
@@ -298,7 +339,7 @@ void Motor_c::Select_Ctrl_Type()
 
 
 
-void Motor_c::Foc_Step(float d ,  float q , float rotor_rad)
+void Motor_c::Foc_Step(float d, float q)
 {
 if (!IsReady())
 {
@@ -306,11 +347,8 @@ if (!IsReady())
 }
 {
     DwtTimerScope timer(svpwm_calc_timing);
-    // 闭环复用本次 Park 的正余弦；开环角度不同，仍按其输出角度计算。
-    if (park_sincos_valid_ && rotor_rad == park_angle_)
-        foc_->PWM_Calc_SinCos(park_sin_, park_cos_, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
-    else
-        foc_->PWM_Calc(rotor_rad, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
+    // SPWM/SVPWM 均复用本次 Park 的查表结果，保证 dq 坐标系一致。
+    foc_->PWM_Calc_SinCos(park_sin_, park_cos_, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
 }
 {
     DwtTimerScope timer(pwm_update_timing);
@@ -346,21 +384,21 @@ void Motor_c::Position_Control(float rad)
 {
     float d = 0;
     float q = Position_Loop(rad, motor_max_torque_norm); // 直接位置环输出为 q 轴调制指令
-    Foc_Step(d,q,rotor_angle_elec);
+    Foc_Step(d, q);
 }
 
 void Motor_c::Speed_Control(float speed)
 {
     float d = 0;
     float q = Speed_Loop(speed, motor_max_torque_norm); // 直接速度环输出为 q 轴调制指令
-    Foc_Step(d, q, rotor_angle_elec);
+    Foc_Step(d, q);
 }
 
 void Motor_c::Torque_Control(float torque_norm_d, float torque_norm_q)
 {
     float d = Torque_D_Loop(torque_norm_d);
     float q = Torque_Q_Loop(torque_norm_q);
-    Foc_Step(d, q, rotor_angle_elec);
+    Foc_Step(d, q);
 }
 
 void Motor_c::Speed_Torque_Control(float speed_rpm, float max_torque_norm)
@@ -383,7 +421,7 @@ void Motor_c:: Position_Speed_Torque_Control(float position, float max_speed, fl
     const float torque_norm = pid.pid_speed.calc(speed_rpm - rotor_speed, torque_limit);
     const float d = pid.pid_torque_d.calc(-motor_i_dq.d / MAX_CURRENT, motor_max_torque_norm);
     const float q = pid.pid_torque_q.calc(torque_norm - motor_i_dq.q / MAX_CURRENT, motor_max_torque_norm);
-    Foc_Step(d, q, rotor_angle_elec);
+    Foc_Step(d, q);
 
 }
 
@@ -395,14 +433,13 @@ void Motor_c::Openloop_VF_Control()
     openloop_speed_e += openloop_dir * OPENLOOP_ACC_E * MOTOR_ADC_DT;
     openloop_speed_e = user_val_limit(openloop_speed_e, -OPENLOOP_MAX_SPEED_E, OPENLOOP_MAX_SPEED_E);
 
-    openloop_theta_e += openloop_speed_e * MOTOR_ADC_DT; // 积分出转子角度
-    openloop_theta_e = loop_fp32_constrain(openloop_theta_e , 0 ,2*PI);
-
     const float K = openloop_dir * OPENLOOP_VF_K;
 
     openloop_vf_output = (K + PSI_F * openloop_speed_e) / (U_BUS / SQRT3); // u_q=K+\omega\psi_f
     openloop_vf_output = user_val_limit(openloop_vf_output,- motor_max_torque_norm, motor_max_torque_norm); // 限幅在 0～1
-    Foc_Step(0.0f, openloop_vf_output, openloop_theta_e);
+    Foc_Step(0.0f, openloop_vf_output);
+    // 本周期输出后再积分，下一周期 Park 与 PWM 共同使用新角度。
+    openloop_theta_e = loop_fp32_constrain(openloop_theta_e + openloop_speed_e * MOTOR_ADC_DT, 0.0f, 2 * PI);
 }
 
 
@@ -418,7 +455,7 @@ void Motor_c::Openloop_IF_Control()
     // d/q 为归一化电压，不是电流。
     float d = Torque_D_Loop(0.0f);
     float q = Torque_Q_Loop(openloop_iq_ref / MAX_CURRENT);
-    Foc_Step(d, q, openloop_theta_e);
+    Foc_Step(d, q);
 
     // 更新下一周期的开环速度和角度，避免与本次 Park 使用的角度错开。
     openloop_speed_e += openloop_dir * OPENLOOP_ACC_E * MOTOR_ADC_DT;
@@ -430,6 +467,7 @@ void Motor_c::Motor_Disable()
 {
     // 保持停机，直到外部明确设置运行模式。
     controller_.context.type = control_type_null;
+    park_sincos_valid_ = false;
     smo_check_started_ = false;
     Set_PWM_Duty(0.0f, 0.0f, 0.0f);
     motor_duty = {0.0f, 0.0f, 0.0f};
@@ -437,6 +475,11 @@ void Motor_c::Motor_Disable()
     openloop_theta_e = 0.0f;
     openloop_vf_output = 0.0f;
     openloop_iq_ref = 0.0f;
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    foc_->sensorless_control_state = sensorless_control_state_openloop;
+    sensorless_restart_pending_ = true; // 下次明确启动时一次性复位观测器，避免停机每周期计算 expf
+    rotor_speed = 0.0f;
+#endif
     // 清空位置式 PID 的积分、历史误差和输出，保留各自 config。
     controller_.pid_position.init();
     controller_.pid_speed.init();
@@ -450,14 +493,37 @@ void Motor_c::Motor_Disable()
 
 void Motor_c::Handle_Control_Mode_Change()
 {
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    if (sensorless_restart_pending_
+        && (controller_.context.type == control_type_openloop_vf
+            || controller_.context.type == control_type_openloop_If))    //手动重启恢复无感时的观测器
+    {
+        foc_->Smo_Var_Init();
+        foc_->sensorless_control_state = sensorless_control_state_openloop;
+        sensorless_restart_pending_ = false;
+        id_filter = {0.0f, 0.0f, id_filter.alpha, false};
+        iq_filter = {0.0f, 0.0f, iq_filter.alpha, false};
+        Calc_Current(motor_i_uvw.u, motor_i_uvw.v);
+    }
+    else if (sensorless_restart_pending_)
+    {
+        controller_.context.type = control_type_null; // 停机后须明确选择 VF/IF 重新启动
+    }
+    // 无感非运行状态统一转为停机模式，由控制入口执行失能。
+    if (foc_->sensorless_control_state != sensorless_control_state_openloop
+        && foc_->sensorless_control_state != sensorless_control_state_closeloop)
+    {
+        controller_.context.type = control_type_null;
+    }
+#endif
     const Motor_Control_Type type = controller_.context.type;
     if (type != last_control_type_)
     {
-        if (type == control_type_openloop_If || last_control_type_ == control_type_openloop_If)
+        if (type == control_type_openloop_If || last_control_type_ == control_type_openloop_If)   //清零电流的PID积分，IF模式和其他控制模式的累计应该不公用
         {
             controller_.pid_torque_d.init();
             controller_.pid_torque_q.init();
-            if (type == control_type_openloop_If)
+            if (type == control_type_openloop_If)          //进入 IF，从零爬升
             {
                 openloop_speed_e = 0.0f;
                 openloop_theta_e = 0.0f;
@@ -486,7 +552,9 @@ extern "C" bool Motor_IsReady(void)
 
 extern "C" void Sensorless_Control_Update()
 {
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
     Motor_c::GetInstance()->Switch_To_Sensorless_ClosedLoop();
     Motor_c::GetInstance()->Check_Smo_Lose();
+#endif
 }
 

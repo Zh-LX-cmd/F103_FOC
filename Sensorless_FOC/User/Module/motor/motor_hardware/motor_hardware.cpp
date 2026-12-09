@@ -58,6 +58,9 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
     float i_2 = static_cast<float>(HAL_ADCEx_InjectedGetValue(&hadc2, ADC_INJECTED_RANK_1)) * adc_to_current - current_offset;
     instance->Update_Rotor_Angle();
     instance->Calc_Current(i_1,i_2);
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    instance->Update_Sensorless_Observer();
+#endif
     instance->Select_Ctrl_Type();
   }
 }

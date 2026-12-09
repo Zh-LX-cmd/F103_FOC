@@ -1,6 +1,15 @@
 #ifndef MOTOR_CONF_H
 #define MOTOR_CONF_H
 
+#define MOTOR_FEEDBACK_ENCODER 0
+#define MOTOR_FEEDBACK_SENSORLESS 1
+// 修改此宏后重新编译；默认使用编码器反馈。
+#ifndef MOTOR_FEEDBACK_MODE
+#define MOTOR_FEEDBACK_MODE MOTOR_FEEDBACK_SENSORLESS
+#endif
+#if MOTOR_FEEDBACK_MODE != MOTOR_FEEDBACK_ENCODER && MOTOR_FEEDBACK_MODE != MOTOR_FEEDBACK_SENSORLESS
+#error "Invalid MOTOR_FEEDBACK_MODE"
+#endif
 
 // 电机物理参数：
 #define POLE_PAIRS 7 // 极对数
@@ -12,6 +21,7 @@
 // 电机控制参数
 #define MOTOR_MAX_CURRENT 1.0f //软件限制的电机最大电流，安培A
 #define MOTOR_MAX_SPEED_RAD 200.0f // 软件限制的电机最大转速，弧度每秒
+#define SENSORLESS_TARGET_SPEED_RPM 950.0f // 无感闭环目标机械速度幅值，RPM，方向由 openloop_dir 决定
 
 #define motor_default_position_deg 00.0f   // 目标机械角度，单位 °；不是校准零偏，按当前零点坐标系解释
 #define motor_default_speed_rpm 0.0f      //  默认机械速度
