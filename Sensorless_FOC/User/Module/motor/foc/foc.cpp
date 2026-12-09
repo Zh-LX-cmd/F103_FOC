@@ -81,9 +81,11 @@ float Foc_c::PWM_Limit_Voltage(float *d, float *q, int mode)
     requested_d = *d;
     requested_q = *q;
     scale = 1.0f;           //0.5+0.69/sqrt(3)≈0.9，0.5+0.8/2=0.9
-    magnitude = hypotf(*d, *q);
-    if (magnitude > voltage_limit)
+    // 正常电压范围内直接比较平方，仅超限时开平方并更新幅值。
+    magnitude_squared = *d * *d + *q * *q;
+    if (magnitude_squared > voltage_limit * voltage_limit)
     {
+        magnitude = sqrtf(magnitude_squared);
         scale = voltage_limit / magnitude;
         *d *= scale;
         *q *= scale;
@@ -191,9 +193,9 @@ void Foc_c::SPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q,
     v = (SQRT3 * beta - alpha) * 0.5f;
     w = -(SQRT3 * beta + alpha) * 0.5f;
     // 电压除以 Vdc 后加 50% 偏置，限幅消除浮点舍入越界。
-    *d_u = duty_u = user_val_limit(0.5f + u / SQRT3, 0.0f, 1.0f);
-    *d_v = duty_v = user_val_limit(0.5f + v / SQRT3, 0.0f, 1.0f);
-    *d_w = duty_w = user_val_limit(0.5f + w / SQRT3, 0.0f, 1.0f);
+    *d_u = duty_u = user_val_limit(0.5f + u * INV_SQRT3, 0.0f, 1.0f);
+    *d_v = duty_v = user_val_limit(0.5f + v * INV_SQRT3, 0.0f, 1.0f);
+    *d_w = duty_w = user_val_limit(0.5f + w * INV_SQRT3, 0.0f, 1.0f);
 }
 
 void Foc_c::PWM_Calc(float phi, float d, float q, float *d_u, float *d_v, float *d_w)

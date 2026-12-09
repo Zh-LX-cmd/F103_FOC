@@ -13,6 +13,10 @@ struct DwtTiming_t
 
 inline volatile DwtTiming_t adc_callback_timing;
 inline volatile DwtTiming_t current_calc_timing; // CalcCurrent：Clarke/Park 变换与电流滤波
+inline volatile DwtTiming_t voltage_rebuild_timing; // 上周期占空比重建 alpha-beta 电压
+inline volatile DwtTiming_t smo_timing;             // SMO 电流模型与反电动势滤波
+inline volatile DwtTiming_t pll_timing;             // PLL 鉴相、PI 和角度更新
+inline volatile DwtTiming_t control_step_timing;    // 模式处理、控制环与 PWM；包含内部子计时
 inline volatile DwtTiming_t open_loop_vf_timing;    // Open_Loop_VF_Control：SVPWM、PWM 更新及角度递增
 inline volatile DwtTiming_t open_loop_If_timing;    // Open_Loop_IF_Control：SVPWM、PWM 更新及角度递增
 inline volatile DwtTiming_t svpwm_calc_timing;   // Foc_Step 中 SVPWM_Calc 的耗时

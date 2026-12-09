@@ -59,7 +59,8 @@ class Foc_c
         float voltage_d = 0.0f;                      // 限幅后电压
         float voltage_q = 0.0f;
         float voltage_limit = 0.0f;                  // 限幅阈值，SPWM 0.69、SVPWM 0.8
-        float magnitude = 0.0f;                      // 限幅前幅值
+        float magnitude = 0.0f;                      // 最近一次超限时的限幅前幅值，未超限时保留旧值
+        float magnitude_squared = 0.0f;              // 限幅前幅值平方，每次更新
         float scale = 1.0f;                          // 限幅比例，1 表示未缩放，<1 表示已缩放
         int pwm_mode = FOC_PWM_MODE; 
         float sin_value = 0.0f;

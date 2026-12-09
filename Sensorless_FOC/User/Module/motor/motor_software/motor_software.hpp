@@ -133,8 +133,9 @@ class Motor_c
         void Position_Speed_Torque_Control(float position, float max_speed, float max_torque_norm);
         void Handle_Control_Mode_Change(); // 模式切换时复位相关控制状态并同步电流反馈
         void Select_Ctrl_Type();
-        void Motor_Disable(); // 清零 PWM 和全部 PID 历史，保留增益
+        void Motor_Disable(); // 每次保持零 PWM，进入停机时清零 PID 和开环状态
     private:
+        bool stop_state_reset_ = false; // 本次停机已完成清理；恢复控制输出后重新置 false
         bool sensorless_restart_pending_ = true;
         uint32_t sensorless_closedloop_tick_ = 0;
         bool smo_check_started_ = false;

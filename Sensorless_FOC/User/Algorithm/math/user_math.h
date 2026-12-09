@@ -7,6 +7,7 @@
 #define PI 3.14159265358979323846f
 #endif
 #define SQRT3 1.73205080756887729353f
+#define INV_SQRT3 (1.0f / SQRT3) // 固定倒数在编译期计算，高频路径使用乘法
 #define rad2rpm (60.0f / (2.0f * PI)) // rad/s 转 RPM
 #define deg2rad(a) ((a) * (PI / 180.0f))
 #define rad2deg(a) ((a) * (180.0f / PI))

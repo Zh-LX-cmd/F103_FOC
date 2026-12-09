@@ -2096,13 +2096,14 @@ static const float g_sin_table[USER_SIN_TABLE_SIZE] = {
 // 移植自 stm32_foc_2-smo 的 2048 点表，仅在本编译单元保存一份。
 int rad_to_index(float angle)
 {
-    const int index = (int)(angle * USER_SIN_TABLE_SIZE / (2.0f * PI));    //整数比例截取
+    const float rad_to_index_scale = USER_SIN_TABLE_SIZE / (2.0f * PI);                    //const 表示这个变量初始化后不能再修改
+    const int index = (int)(angle * rad_to_index_scale); // 固定比例折叠为常量，避免运行时除法
     return (int)((unsigned int)index & (USER_SIN_TABLE_SIZE - 1U));           //取低11位即回绕
 }
 
 float index_to_rad(int index)
 {
-    return index * (2.0f * PI) / USER_SIN_TABLE_SIZE;  
+    return index * ((2.0f * PI) / USER_SIN_TABLE_SIZE);
 }
 
 float sin_table(int index)

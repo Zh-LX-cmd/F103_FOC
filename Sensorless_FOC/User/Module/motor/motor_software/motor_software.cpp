@@ -150,7 +150,7 @@ void Motor_c::Calc_Speed()
 
 #if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
     // 编码器继续计算供对比，速度环仍使用 PLL 估计速度。
-    rotor_speed = sensorless_restart_pending_ ? 0.0f : foc_->pll_hat_speed_e / POLE_PAIRS * rad2rpm;
+    rotor_speed = sensorless_restart_pending_ ? 0.0f : foc_->pll_hat_speed_e * (rad2rpm / POLE_PAIRS);
 #else
     rotor_speed = encoder_speed;
 #endif
@@ -179,7 +179,8 @@ void Motor_c::Calc_Current(float motor_i_u , float motor_i_v)
 
 void Motor_c::Calc_UV_Alpha_Beta()
 {
-    float d_mid = (motor_duty.u + motor_duty.v + motor_duty.w) / 3.0f;       //星点电位
+    DwtTimerScope timer(voltage_rebuild_timing);
+    float d_mid = (motor_duty.u + motor_duty.v + motor_duty.w) * (1.0f / 3.0f); //星点电位
     float u_u = (motor_duty.u - d_mid) * U_BUS;           //相电压U
     float u_v = (motor_duty.v - d_mid) * U_BUS;           //相电压V
     arm_clarke_f32(u_u, u_v, &motor_u_ab.alpha, &motor_u_ab.beta);
@@ -193,8 +194,14 @@ void Motor_c::Update_Sensorless_Observer()
         && foc_->sensorless_control_state != sensorless_control_state_closeloop) return;
     // 新电流对应此前输出的电压；此时尚未计算本周期的新占空比。
     Calc_UV_Alpha_Beta();
-    foc_->Smo(motor_i_ab, motor_u_ab);
-    foc_->PLL();
+    {
+        DwtTimerScope timer(smo_timing);
+        foc_->Smo(motor_i_ab, motor_u_ab);
+    }
+    {
+        DwtTimerScope timer(pll_timing);
+        foc_->PLL();
+    }
 }
 
 /**
@@ -218,7 +225,7 @@ void Motor_c::Switch_To_Sensorless_ClosedLoop()
         foc_->pll_hat_theta_e = openloop_theta_e;
         foc_->pll_hat_speed_e = openloop_speed_e;
         foc_->pll_pid.integral = openloop_speed_e;                    //第一次估算时 估算速度等于开环速度等于积分值
-        rotor_speed = openloop_speed_e / POLE_PAIRS * rad2rpm;
+        rotor_speed = openloop_speed_e * (rad2rpm / POLE_PAIRS);
         controller_.context.speed = openloop_dir * SENSORLESS_TARGET_SPEED_RPM; // 带方向的无感目标速度，RPM
         sensorless_closedloop_tick_ = HAL_GetTick();
         smo_check_started_ = true;
@@ -305,6 +312,7 @@ void Motor_c::Update_Control_Angle()
 
 void Motor_c::Select_Ctrl_Type()
 {
+    DwtTimerScope timer(control_step_timing);
     if (!IsReady()) return;
     Handle_Control_Mode_Change();
     switch (controller_.context.type)
@@ -347,6 +355,7 @@ if (!IsReady())
 {
     return;
 }
+stop_state_reset_ = false; // 已恢复控制输出，下次停机需要重新清理状态。
 {
     DwtTimerScope timer(svpwm_calc_timing);
     // SPWM/SVPWM 均复用本次 Park 的查表结果，保证 dq 坐标系一致。
@@ -372,13 +381,13 @@ float Motor_c::Speed_Loop(float speed_rpm, float output_limit)
 
 float Motor_c::Torque_D_Loop(float d)
 {
-    float diff = d - motor_i_dq.d / MAX_CURRENT;
+    float diff = d - motor_i_dq.d * (1.0f / MAX_CURRENT);
     return controller_.pid_torque_d.calc(diff, motor_max_torque_norm); // d 轴调制指令
 }
 
 float Motor_c::Torque_Q_Loop(float q)
 {
-    float diff = q - motor_i_dq.q / MAX_CURRENT;
+    float diff = q - motor_i_dq.q * (1.0f / MAX_CURRENT);
     return controller_.pid_torque_q.calc(diff, motor_max_torque_norm); // q 轴调制指令
 }
 
@@ -421,8 +430,8 @@ void Motor_c:: Position_Speed_Torque_Control(float position, float max_speed, fl
     const float speed_rpm = pid.pid_position.calc(position_error, speed_limit);
     const float torque_limit = user_val_limit(max_torque_norm, 0.0f, 1.0f);
     const float torque_norm = pid.pid_speed.calc(speed_rpm - rotor_speed, torque_limit);
-    const float d = pid.pid_torque_d.calc(-motor_i_dq.d / MAX_CURRENT, motor_max_torque_norm);
-    const float q = pid.pid_torque_q.calc(torque_norm - motor_i_dq.q / MAX_CURRENT, motor_max_torque_norm);
+    const float d = pid.pid_torque_d.calc(-motor_i_dq.d * (1.0f / MAX_CURRENT), motor_max_torque_norm);
+    const float q = pid.pid_torque_q.calc(torque_norm - motor_i_dq.q * (1.0f / MAX_CURRENT), motor_max_torque_norm);
     Foc_Step(d, q);
 
 }
@@ -437,7 +446,7 @@ void Motor_c::Openloop_VF_Control()
 
     const float K = openloop_dir * OPENLOOP_VF_K;
 
-    openloop_vf_output = (K + PSI_F * openloop_speed_e) / (U_BUS / SQRT3); // u_q=K+\omega\psi_f
+    openloop_vf_output = (K + PSI_F * openloop_speed_e) * (SQRT3 / U_BUS); // u_q=K+\omega\psi_f
     openloop_vf_output = user_val_limit(openloop_vf_output,- motor_max_torque_norm, motor_max_torque_norm); // 限幅在 0～1
     Foc_Step(0.0f, openloop_vf_output);
     // 本周期输出后再积分，下一周期 Park 与 PWM 共同使用新角度。
@@ -456,7 +465,7 @@ void Motor_c::Openloop_IF_Control()
 
     // d/q 为归一化电压，不是电流。
     float d = Torque_D_Loop(0.0f);
-    float q = Torque_Q_Loop(openloop_iq_ref / MAX_CURRENT);
+    float q = Torque_Q_Loop(openloop_iq_ref * (1.0f / MAX_CURRENT));
     Foc_Step(d, q);
 
     // 更新下一周期的开环速度和角度，避免与本次 Park 使用的角度错开。
@@ -469,9 +478,11 @@ void Motor_c::Motor_Disable()
 {
     // 保持停机，直到外部明确设置运行模式。
     controller_.context.type = control_type_null;
+    Set_PWM_Duty(0.0f, 0.0f, 0.0f);
+    if (stop_state_reset_) return; // 停机保持期间不再重复清理 PID 和开环变量。
+
     park_sincos_valid_ = false;
     smo_check_started_ = false;
-    Set_PWM_Duty(0.0f, 0.0f, 0.0f);
     motor_duty = {0.0f, 0.0f, 0.0f};
     openloop_speed_e = 0.0f;
     openloop_theta_e = 0.0f;
@@ -491,6 +502,7 @@ void Motor_c::Motor_Disable()
     controller_.cascade_pid.pid_speed.init();
     controller_.cascade_pid.pid_torque_d.init();
     controller_.cascade_pid.pid_torque_q.init();
+    stop_state_reset_ = true;
 }
 
 void Motor_c::Handle_Control_Mode_Change()
