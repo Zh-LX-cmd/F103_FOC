@@ -119,17 +119,20 @@ void Motor_c::Update_Rotor_Angle()
 
     
     controller_.context.position = deg2rad(ang_mech_target_deg); // 将目标角度转换为弧度制
-            // 仅换算力矩模式设定值供观察，不参与控制，也不代表串级速度环的动态电流目标。
+    // 独立力矩模式的 PID 电流目标；串级模式的电流目标由速度环生成。
     controller_.context.torque_norm_d =  motor_i_dq_target.d / MAX_CURRENT;
     controller_.context.torque_norm_q =  motor_i_dq_target.q / MAX_CURRENT;
-    /*----------------------换算成角度制--------------------------*/
-    ang_mech_zero_deg = rad2deg(rotor_angle_mech_zero);         
-    
+}
+
+ 
+void Motor_c::Update_Debug_Angles()
+{
+    // 仅供观察，主循环每 1 ms 调用；控制用 rad 电角度仍按 ADC 周期更新。
+    ang_mech_zero_deg = rad2deg(rotor_angle_mech_zero);
     ang_mech_deg = rad2deg(rotor_angle_mech);
     ang_elec_deg = rad2deg(rotor_angle_elec);
 }
 
- 
 void Motor_c::Calc_Speed()
 {
     const float encoder_angle_now = mt6701_->encoder_angle;
@@ -179,11 +182,9 @@ void Motor_c::Calc_Current(float motor_i_u , float motor_i_v)
 
 void Motor_c::Calc_UV_Alpha_Beta()
 {
-    DwtTimerScope timer(voltage_rebuild_timing);
-    float d_mid = (motor_duty.u + motor_duty.v + motor_duty.w) * (1.0f / 3.0f); //星点电位
-    float u_u = (motor_duty.u - d_mid) * U_BUS;           //相电压U
-    float u_v = (motor_duty.v - d_mid) * U_BUS;           //相电压V
-    arm_clarke_f32(u_u, u_v, &motor_u_ab.alpha, &motor_u_ab.beta);
+    // 合并星点电位扣除和 Clarke，输入仍为上一周期实际下发的三相占空比。
+    motor_u_ab.alpha = (2.0f * motor_duty.u - motor_duty.v - motor_duty.w) * (U_BUS / 3.0f);
+    motor_u_ab.beta = (motor_duty.v - motor_duty.w) * (U_BUS * INV_SQRT3);
 }
 
 void Motor_c::Update_Sensorless_Observer()
@@ -200,7 +201,11 @@ void Motor_c::Update_Sensorless_Observer()
     }
     {
         DwtTimerScope timer(pll_timing);
-        foc_->PLL();
+        if (foc_->sensorless_control_state == sensorless_control_state_closeloop
+            && park_sincos_valid_)
+            foc_->PLL_SinCos(park_sin_, park_cos_); // 本周期电流 Park 使用的就是更新前的 PLL 角度
+        else
+            foc_->PLL(); // 开环控制角度与 PLL 角度不同，仍需独立查表
     }
 }
 
@@ -361,10 +366,7 @@ stop_state_reset_ = false; // 已恢复控制输出，下次停机需要重新�
     // SPWM/SVPWM 均复用本次 Park 的查表结果，保证 dq 坐标系一致。
     foc_->PWM_Calc_SinCos(park_sin_, park_cos_, d, q, &motor_duty.u, &motor_duty.v, &motor_duty.w);
 }
-{
-    DwtTimerScope timer(pwm_update_timing);
     Set_PWM_Duty(motor_duty.u, motor_duty.v, motor_duty.w);
-}
 }
 
     float Motor_c::Position_Loop(float rad, float output_limit)
@@ -375,10 +377,19 @@ stop_state_reset_ = false; // 已恢复控制输出，下次停机需要重新�
 
 float Motor_c::Speed_Loop(float speed_rpm, float output_limit)
 {
-    float diff = speed_rpm - rotor_speed;
-    return controller_.pid_speed.calc(diff, output_limit);
+    return Speed_Loop(speed_rpm, output_limit, controller_.pid_speed);
 }
 
+float Motor_c::Speed_Loop(float speed_rpm, float output_limit, PID_c &pid)
+{
+    // 速度环按 1 kHz 更新，其余 ADC 周期保持输出；PID 参数不变。
+    const bool update_speed = speed_loop_divider_ == 0U;
+    if (++speed_loop_divider_ >= motor_control_freq / motor_speed_calc_freq)
+        speed_loop_divider_ = 0U;
+    if (!update_speed)
+        return user_val_limit(pid.output, -output_limit, output_limit);
+    return pid.calc(speed_rpm - rotor_speed, output_limit);
+}
 float Motor_c::Torque_D_Loop(float d)
 {
     float diff = d - motor_i_dq.d * (1.0f / MAX_CURRENT);
@@ -400,11 +411,8 @@ void Motor_c::Position_Control(float rad)
 
 void Motor_c::Speed_Control(float speed)
 {
-    float d = 0;
-    float q = Speed_Loop(speed, motor_max_torque_norm); // 直接速度环输出为 q 轴调制指令
-    Foc_Step(d, q);
+    Foc_Step(0.0f, Speed_Loop(speed, motor_max_torque_norm));
 }
-
 void Motor_c::Torque_Control(float torque_norm_d, float torque_norm_q)
 {
     float d = Torque_D_Loop(torque_norm_d);
@@ -414,32 +422,32 @@ void Motor_c::Torque_Control(float torque_norm_d, float torque_norm_q)
 
 void Motor_c::Speed_Torque_Control(float speed_rpm, float max_torque_norm)
 {
-    // 串级速度环输出为归一化电流目标，限制在 0～MAX_CURRENT 对应范围内。
     max_torque_norm = user_val_limit(max_torque_norm, 0.0f, 1.0f);
-    float torque_norm = Speed_Loop(speed_rpm, max_torque_norm); // 归一化电流目标
-    Torque_Control(0, torque_norm);
-
+    const float torque_norm = Speed_Loop(speed_rpm, max_torque_norm);
+    Torque_Control(0.0f, torque_norm);
 }
 
-void Motor_c:: Position_Speed_Torque_Control(float position, float max_speed, float max_torque_norm)
+// 复用双环结构，三环继续使用独立 PID 参数和积分状态。
+void Motor_c::Speed_Torque_Control(float speed_rpm, float max_torque_norm, Cascade_PID_t &pid)
 {
-    const float speed_limit = max_speed > 0.0f ? max_speed : 0.0f;
-    // 此模式四个 PID 均使用独立配置和历史，不调用其他模式共用的环路。
-    Cascade_PID_t &pid = controller_.cascade_pid;
-    const float position_error = loop_fp32_constrain(position - rotor_angle_mech, -PI, PI);
-    const float speed_rpm = pid.pid_position.calc(position_error, speed_limit);
-    const float torque_limit = user_val_limit(max_torque_norm, 0.0f, 1.0f);
-    const float torque_norm = pid.pid_speed.calc(speed_rpm - rotor_speed, torque_limit);
+    max_torque_norm = user_val_limit(max_torque_norm, 0.0f, 1.0f);
+    const float torque_norm = Speed_Loop(speed_rpm, max_torque_norm, pid.pid_speed);
     const float d = pid.pid_torque_d.calc(-motor_i_dq.d * (1.0f / MAX_CURRENT), motor_max_torque_norm);
     const float q = pid.pid_torque_q.calc(torque_norm - motor_i_dq.q * (1.0f / MAX_CURRENT), motor_max_torque_norm);
     Foc_Step(d, q);
-
 }
 
+void Motor_c::Position_Speed_Torque_Control(float position, float max_speed, float max_torque_norm)
+{
+    const float speed_limit = max_speed > 0.0f ? max_speed : 0.0f;
+    Cascade_PID_t &pid = controller_.cascade_pid;
+    const float position_error = loop_fp32_constrain(position - rotor_angle_mech, -PI, PI);
+    const float speed_rpm = pid.pid_position.calc(position_error, speed_limit);
+    Speed_Torque_Control(speed_rpm, max_torque_norm, pid);
+}
 
 void Motor_c::Openloop_VF_Control()
 {
-    DwtTimerScope timer(open_loop_vf_timing);
     // 按方向爬升电角速度，不使用编码器角度或 PID 计算输出。
     openloop_speed_e += openloop_dir * OPENLOOP_ACC_E * MOTOR_ADC_DT;
     openloop_speed_e = user_val_limit(openloop_speed_e, -OPENLOOP_MAX_SPEED_E, OPENLOOP_MAX_SPEED_E);
@@ -456,7 +464,6 @@ void Motor_c::Openloop_VF_Control()
 
 void Motor_c::Openloop_IF_Control()
 {
-    DwtTimerScope timer(open_loop_If_timing);
     // 电流目标单位为 A；反馈与电压输出使用本周期同一开环角度。
     openloop_iq_ref += openloop_dir * OPENLOOP_IF_ACC * MOTOR_ADC_DT;
 
@@ -533,6 +540,7 @@ void Motor_c::Handle_Control_Mode_Change()
     const Motor_Control_Type type = controller_.context.type;
     if (type != last_control_type_)
     {
+        speed_loop_divider_ = 0U; // 切换模式后首个周期立即更新速度环
         if (type == control_type_openloop_If || last_control_type_ == control_type_openloop_If)   //清零电流的PID积分，IF模式和其他控制模式的累计应该不公用
         {
             controller_.pid_torque_d.init();
@@ -566,6 +574,14 @@ extern "C" bool Motor_IsReady(void)
 
 extern "C" void Sensorless_Control_Update()
 {
+    const uint32_t now = HAL_GetTick();
+    Update_Dwt_Timing_Us(now);
+    static uint32_t debug_angle_tick = 0;
+    if (now - debug_angle_tick >= 1U)
+    {
+        debug_angle_tick = now;
+        Motor_c::GetInstance()->Update_Debug_Angles();
+    }
 #if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
     Motor_c::GetInstance()->Switch_To_Sensorless_ClosedLoop();
     Motor_c::GetInstance()->Check_Smo_Lose();

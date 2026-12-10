@@ -1,18 +1,3 @@
 #include "filter.h"
 
-float low_pass_filter(float input, LowPassFilter_t *state)
-{
-    if (!state->initialized)
-    {
-        state->last_output = input;
-        state->output = input;
-        state->initialized = true;
-    }
-    else
-    {
-        state->last_output = state->output;
-        state->output = state->alpha * input + (1.0f - state->alpha) * state->last_output;
-    }
-
-    return state->output;
-}
+// 小函数定义移到 filter.h，供 C/C++ 高频调用点内联，保留本编译单元。

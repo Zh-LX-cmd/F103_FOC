@@ -3,7 +3,6 @@
 #include "config.h"
 #include "user_math.h"
 #include "mt6701.hpp"
-#include "../dwt/dwt_timer.hpp"
 
 // MT6701 的 18 位角度/状态字段 CRC6，多项式 x^6 + x + 1，与原版一致。
 static uint8_t MT6701_CalculateCRC(uint32_t data)
@@ -40,7 +39,6 @@ void MT6701_c::StartRead()
 
 void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
 {
-  DwtTimerScope timer(spi_callback_timing);
   if (hspi->Instance == SPI1)
   {
     MT6701_c* mt6701 = MT6701_c::GetInstance();

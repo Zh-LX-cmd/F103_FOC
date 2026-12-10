@@ -51,7 +51,7 @@ uint32_t adc_count = 0;
 
 void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
-  DwtTimerScope timer(adc_callback_timing); // 包含中断抢占时间；提前 return 也记录
+  DwtTimerScope timer(adc_callback_timing, true); // 总计时每次换算微秒，包含中断抢占时间
   if (hadc->Instance == ADC1)
   {
     adc_count++;

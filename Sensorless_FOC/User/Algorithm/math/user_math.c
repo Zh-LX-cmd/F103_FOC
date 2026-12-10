@@ -1,49 +1,6 @@
 #include "user_math.h"
 
-/**
- * @file math.c
- * @brief 循环限幅
- * @note 该文件包含循环限幅函数，用于将输入值限制在指定的最小值和最大值之间。
- */
-float loop_fp32_constrain(float Input, float minValue, float maxValue)
-{
-    if (maxValue < minValue)
-    {
-        return Input;
-    }
-
-    if (Input > maxValue)
-    {
-        float len = maxValue - minValue;
-        while (Input > maxValue)
-        {
-            Input -= len;
-        }
-    }
-    else if (Input < minValue)
-    {
-        float len = maxValue - minValue;
-        while (Input < minValue)
-        {
-            Input += len;
-        }
-    }
-    return Input;
-}
-
-/**
- * @brief 限幅函数
- * @param val 输入值
- */
-float user_val_limit(float val, float min, float max)
-{
-    (val) = (val) < (min) ? (min) : (val);
-    (val) = (val) > (max) ? (max) : (val);
-    return val;
-}
-
-
-static const float g_sin_table[USER_SIN_TABLE_SIZE] = {
+const float g_sin_table[USER_SIN_TABLE_SIZE] = {
     0.0000000000f,
     0.0030679568f,
     0.0061358846f,
@@ -2093,25 +2050,4 @@ static const float g_sin_table[USER_SIN_TABLE_SIZE] = {
     -0.0061358846f,
     -0.0030679568f};
 
-// 移植自 stm32_foc_2-smo 的 2048 点表，仅在本编译单元保存一份。
-int rad_to_index(float angle)
-{
-    const float rad_to_index_scale = USER_SIN_TABLE_SIZE / (2.0f * PI);                    //const 表示这个变量初始化后不能再修改
-    const int index = (int)(angle * rad_to_index_scale); // 固定比例折叠为常量，避免运行时除法
-    return (int)((unsigned int)index & (USER_SIN_TABLE_SIZE - 1U));           //取低11位即回绕
-}
-
-float index_to_rad(int index)
-{
-    return index * ((2.0f * PI) / USER_SIN_TABLE_SIZE);
-}
-
-float sin_table(int index)
-{
-    return g_sin_table[(unsigned int)index & (USER_SIN_TABLE_SIZE - 1U)];    //回绕查表
-}
-
-float cos_table(int index)
-{
-    return g_sin_table[((unsigned int)index + USER_SIN_TABLE_SIZE / 4U) & (USER_SIN_TABLE_SIZE - 1U)];  //sin加四分之一周期等于余弦
-}
+// 查表函数移到 user_math.h 内联；本编译单元仍只保存一份 2048 点正弦表。

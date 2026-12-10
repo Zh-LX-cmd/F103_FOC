@@ -17,7 +17,23 @@ extern "C" {
 #endif
 
 /* 每路独立保存 state；设置 alpha，initialized 初始为 false，返回本次输出。 */
-float low_pass_filter(float input, LowPassFilter_t *state);
+//inline：允许在调用处直接展开计算  让函数被内联
+//static	限制函数的链接范围，适合在头文件中定义
+static inline float low_pass_filter(float input, LowPassFilter_t *state)
+{
+    if (!state->initialized)
+    {
+        state->last_output = input;
+        state->output = input;
+        state->initialized = true;
+    }
+    else
+    {
+        state->last_output = state->output;
+        state->output = state->last_output + state->alpha * (input - state->last_output);
+    }
+    return state->output;
+}
 
 #ifdef __cplusplus
 }

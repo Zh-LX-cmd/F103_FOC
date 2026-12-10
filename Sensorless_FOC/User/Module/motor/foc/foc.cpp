@@ -61,8 +61,15 @@ bool Foc_c::SMO_Check_Lose()
     smo_check_e_dq.d = low_pass_filter(smo_hat_e_dq.d, &smo_check_d_filter);
     smo_check_e_dq.q = low_pass_filter(smo_hat_e_dq.q, &smo_check_q_filter);
 
-    return fabsf(smo_check_e_dq.d) > 0.4f
-        || fabsf(smo_check_e_dq.q) < SMO_CHECK_READY_SPEED * PSI_F * 0.7f;
+    const unsigned int reason = (fabsf(smo_check_e_dq.d) > 0.4f ? 1U : 0U)
+        | (fabsf(smo_check_e_dq.q) < SMO_CHECK_READY_SPEED * PSI_F * 0.7f ? 2U : 0U);
+    if (reason != 0U)
+    {
+        smo_lose_reason = reason;
+        smo_lose_e_dq = smo_check_e_dq;
+        smo_lose_speed_e = pll_hat_speed_e;
+    }
+    return reason != 0U;
 }
 
 
@@ -227,6 +234,9 @@ void Foc_c::PWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q,
 
 void Foc_c::Smo_Var_Init()
 {
+    smo_lose_reason = 0U;
+    smo_lose_e_dq = {0.0f, 0.0f};
+    smo_lose_speed_e = 0.0f;
     smo_i_decay = expf(-(MOTOR_RS * MOTOR_ADC_DT) / MOTOR_LS);
     smo_i_drive_gain = (1.0f - smo_i_decay) / MOTOR_RS;
     smo_hat_i_ab = {0.0f, 0.0f};
@@ -309,7 +319,12 @@ void Foc_c::PLL()
     int hat_theta_hex = rad_to_index(pll_hat_theta_e);
     float sin_theta = sin_table(hat_theta_hex);
     float cos_theta = cos_table(hat_theta_hex);
+    PLL_SinCos(sin_theta, cos_theta);
+}
 
+// 与 PLL() 相同的鉴相和更新过程，调用方保证正余弦来自当前 pll_hat_theta_e。
+void Foc_c::PLL_SinCos(float sin_theta, float cos_theta)
+{
     arm_park_f32(smo_hat_e_ab.alpha,
                  smo_hat_e_ab.beta,
                  &smo_hat_e_dq.d,

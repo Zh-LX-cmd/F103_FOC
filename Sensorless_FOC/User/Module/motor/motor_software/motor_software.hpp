@@ -115,6 +115,7 @@ class Motor_c
         void Calc_UV_Alpha_Beta();
         void Update_Sensorless_Observer(); // 每个 ADC 周期一次，使用上一周期输出电压
         void Update_Rotor_Angle();
+        void Update_Debug_Angles(); // 主循环低频更新角度制显示，不参与控制
         void Foc_Step(float d, float q); // 复用本周期电流 Park 的角度索引与正余弦
         void Switch_To_Sensorless_ClosedLoop();
         void Check_Smo_Lose(); // 无感闭环进入 500 ms 后检测失锁，异常时停机
@@ -135,6 +136,9 @@ class Motor_c
         void Select_Ctrl_Type();
         void Motor_Disable(); // 每次保持零 PWM，进入停机时清零 PID 和开环状态
     private:
+        float Speed_Loop(float speed_rpm, float output_limit, PID_c &pid);
+        void Speed_Torque_Control(float speed_rpm, float max_torque_norm, Cascade_PID_t &pid);
+        uint32_t speed_loop_divider_ = 0;
         bool stop_state_reset_ = false; // 本次停机已完成清理；恢复控制输出后重新置 false
         bool sensorless_restart_pending_ = true;
         uint32_t sensorless_closedloop_tick_ = 0;

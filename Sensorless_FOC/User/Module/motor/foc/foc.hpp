@@ -94,6 +94,9 @@ class Foc_c
         AbAxis smo_hat_e_ab = {0.0f, 0.0f};                      // 滑膜观测器估计的αβ 轴反电动势
         DqAxis smo_hat_e_dq = {0.0f, 0.0f};                      // 滑膜观测器估计的dq反电动势
         DqAxis smo_check_e_dq = {0.0f, 0.0f}; // 失锁检测用滤波反电动势，V
+        unsigned int smo_lose_reason = 0U; // 停机原因：1=|Ed|过大，2=|Eq|不足，3=两者同时发生；重启清零
+        DqAxis smo_lose_e_dq = {0.0f, 0.0f}; // 触发失锁时的滤波反电动势快照，V
+        float smo_lose_speed_e = 0.0f; // 触发失锁时的 PLL 电角速度，rad/s
         LowPassFilter_t smo_check_d_filter = {0.0f, 0.0f, 0.005f, false};
         LowPassFilter_t smo_check_q_filter = {0.0f, 0.0f, 0.005f, false};
         LowPassFilter_t smo_e_alpha_filter = {0.0f, 0.0f, 0.33f, false}; // α 轴独立状态，电压单位 V
@@ -122,6 +125,7 @@ class Foc_c
         void Smo(AbAxis motor_i_ab , AbAxis motor_u_ab);
         /************PLL锁相环************/
         void PLL();
+        void PLL_SinCos(float sin_theta, float cos_theta); // 复用同一估计电角度的正余弦
 
     private:
         Foc_c();                 //私有化构造函数
