@@ -53,7 +53,7 @@ void Motor_c::Motor_Init()
 {
     if (IsReady()) return;
     foc_ = Foc_c::GetInstance();
-#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS || SMO_DEBUG_ENABLE
     foc_->Smo_Var_Init();
 #endif
     controller_.context.type = control_type_null;
@@ -89,7 +89,7 @@ void Motor_c::Motor_Init()
     foc_->sensorless_control_state = sensorless_control_state_d; // 进入 d 轴对齐和零点校准阶段
     Calibrate_Zero_Angle();
     foc_->sensorless_control_state = sensorless_control_state_openloop; // 校准完成，准备开环拖动
-    Update_Rotor_Angle();
+    Update_Rotor_Data();
     initialized_ = true;
 }
 
@@ -112,10 +112,13 @@ void Motor_c::Calibrate_Zero_Angle()
     rotor_angle_mech_zero = Get_Zero_Angle(&mt6701_->encoder_angle);
 }
 
-void Motor_c::Update_Rotor_Angle()
+void Motor_c::Update_Rotor_Data()
 {
     rotor_angle_mech = loop_fp32_constrain(mt6701_->encoder_angle - rotor_angle_mech_zero, -PI, PI); // 校准位置为 0，机械角范围 [-π, π]
     rotor_angle_elec = rotor_angle_mech*POLE_PAIRS;                     //转子电角度 = 转子机械角度×极对数
+    encoder_theta_e = loop_fp32_constrain(rotor_angle_elec, 0.0f, 2.0f * PI);
+    // 本周期 PLL 更新前计算最短电角度差，正值表示 PLL 角度超前编码器。
+    sensorless_theta_error = loop_fp32_constrain(foc_->pll_hat_theta_e - encoder_theta_e, -PI, PI);
 
     
     controller_.context.position = deg2rad(ang_mech_target_deg); // 将目标角度转换为弧度制
@@ -127,6 +130,7 @@ void Motor_c::Update_Rotor_Angle()
  
 void Motor_c::Update_Debug_Angles()
 {
+    if (!IsReady()) return;
     // 仅供观察，主循环每 1 ms 调用；控制用 rad 电角度仍按 ADC 周期更新。
     ang_mech_zero_deg = rad2deg(rotor_angle_mech_zero);
     ang_mech_deg = rad2deg(rotor_angle_mech);
@@ -161,7 +165,13 @@ void Motor_c::Calc_Speed()
 
 void Motor_c::Calc_Current(float motor_i_u , float motor_i_v)
 {
-    DwtTimerScope timer(current_calc_timing);
+    // 模式切换时只重算电流，不重复执行 SMO/PLL。
+    Calc_Current_Clarke(motor_i_u, motor_i_v);
+    Calc_Current_Park();
+}
+
+void Motor_c::Calc_Current_Clarke(float motor_i_u, float motor_i_v)
+{
     motor_i_uvw.u = motor_i_u;
     motor_i_uvw.v = motor_i_v;
     motor_i_uvw.w = -(motor_i_u + motor_i_v);
@@ -171,6 +181,11 @@ void Motor_c::Calc_Current(float motor_i_u , float motor_i_v)
     // i_alpha = i_u
     // i_beta  = (i_u + 2 * i_v) / sqrt(3)
     arm_clarke_f32(motor_i_uvw.u, motor_i_uvw.v, &motor_i_ab.alpha, &motor_i_ab.beta);
+}
+
+void Motor_c::Calc_Current_Park()
+{
+    DwtTimerScope timer(current_calc_timing);
     Update_Control_Angle();
     float _motor_i_d;
     float _motor_i_q;
@@ -189,10 +204,12 @@ void Motor_c::Calc_UV_Alpha_Beta()
 
 void Motor_c::Update_Sensorless_Observer()
 {
-    if (!IsReady() || controller_.context.type == control_type_null
-        || sensorless_restart_pending_) return;
+    if (!IsReady() || controller_.context.type == control_type_null) return;
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    if (sensorless_restart_pending_) return;
     if (foc_->sensorless_control_state != sensorless_control_state_openloop
         && foc_->sensorless_control_state != sensorless_control_state_closeloop) return;
+#endif
     // 新电流对应此前输出的电压；此时尚未计算本周期的新占空比。
     Calc_UV_Alpha_Beta();
     {
@@ -201,11 +218,7 @@ void Motor_c::Update_Sensorless_Observer()
     }
     {
         DwtTimerScope timer(pll_timing);
-        if (foc_->sensorless_control_state == sensorless_control_state_closeloop
-            && park_sincos_valid_)
-            foc_->PLL_SinCos(park_sin_, park_cos_); // 本周期电流 Park 使用的就是更新前的 PLL 角度
-        else
-            foc_->PLL(); // 开环控制角度与 PLL 角度不同，仍需独立查表
+        foc_->PLL(); // Park 尚未更新，PLL 按自己的当前估计角度独立查表
     }
 }
 
@@ -233,6 +246,7 @@ void Motor_c::Switch_To_Sensorless_ClosedLoop()
         rotor_speed = openloop_speed_e * (rad2rpm / POLE_PAIRS);
         controller_.context.speed = openloop_dir * SENSORLESS_TARGET_SPEED_RPM; // 带方向的无感目标速度，RPM
         sensorless_closedloop_tick_ = HAL_GetTick();
+        smo_check_tick_ = sensorless_closedloop_tick_;
         smo_check_started_ = true;
         foc_->sensorless_control_state = sensorless_control_state_closeloop;
 
@@ -243,9 +257,9 @@ void Motor_c::Switch_To_Sensorless_ClosedLoop()
 
  
 /**
- * @brief 无感闭环进入 500 ms 后检查 SMO 是否失锁，异常时撤掉 PWM 输出。
+ * @brief 无感闭环每 1 ms 更新失锁滤波，前 500 ms 只滤波，之后异常时撤掉 PWM 输出。
  * @note 使用 HAL 毫秒时基；退出闭环或停机时复位计时。
- *       主循环或任务应按固定周期调用，检测滤波响应随调用周期变化。
+ *       主循环调用，内部按 HAL 时基限为每 1 ms 更新一次；主循环阻塞会延迟检测。
  */
 void Motor_c::Check_Smo_Lose()
 {
@@ -257,14 +271,20 @@ void Motor_c::Check_Smo_Lose()
         return;
     }
 
+    const uint32_t now = HAL_GetTick();
     if (!smo_check_started_)
     {
-        sensorless_closedloop_tick_ = HAL_GetTick();
+        sensorless_closedloop_tick_ = now;
+        smo_check_tick_ = now;
         smo_check_started_ = true;
     }
-    if (HAL_GetTick() - sensorless_closedloop_tick_ <= 500U) return;
+    if (now - smo_check_tick_ < 1U) return;
+    smo_check_tick_ = now;
 
-    if (foc_->SMO_Check_Lose())
+    // 等待期也持续建立滤波状态，但只有保护启用后才记录故障并停机。
+    const bool protection_enabled = now - sensorless_closedloop_tick_ > 500U;
+    const bool lost = foc_->SMO_Check_Lose(protection_enabled);
+    if (protection_enabled && lost)
     {
         // 避免控制中断在切换模式与清理状态之间再次写入运行占空比。
         const uint32_t irq_mask = __get_PRIMASK();

@@ -8,7 +8,7 @@
 #define FOC_PWM_SVPWM 1
 // 修改此宏后重新编译；默认使用 SPWM。
 #ifndef FOC_PWM_MODE
-#define FOC_PWM_MODE FOC_PWM_SPWM
+#define FOC_PWM_MODE FOC_PWM_SVPWM
 #endif
 #if FOC_PWM_MODE != FOC_PWM_SPWM && FOC_PWM_MODE != FOC_PWM_SVPWM
 #error "Invalid FOC_PWM_MODE"
@@ -121,7 +121,7 @@ class Foc_c
         /**********滑膜观测器**********/
         void Smo_Var_Init();
         bool SMO_Is_Ready(float openloop_speed_e);
-        bool SMO_Check_Lose();
+        bool SMO_Check_Lose(bool record_fault = true); // 等待期仍滤波，但不记录为停机故障
         void Smo(AbAxis motor_i_ab , AbAxis motor_u_ab);
         /************PLL锁相环************/
         void PLL();

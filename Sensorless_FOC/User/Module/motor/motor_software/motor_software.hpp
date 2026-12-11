@@ -65,6 +65,8 @@ class Motor_c
         float rotor_angle_mech = 0 ;       // 相对校准零点的机械角，rad，范围 [-π, π]
         float rotor_angle_mech_zero = 0 ;  //转子机械零点对应的角度 单位：弧度
         float rotor_angle_elec = 0 ;       //转子电角度   单位：弧度
+        float encoder_theta_e = 0.0f;     // 编码器电角度，rad，[0, 2π)，ADC 周期更新
+        float sensorless_theta_error = 0.0f; // PLL减编码器的最短电角度差，rad，[-π, π]
         float rotor_speed = 0 ;            // 速度环反馈，RPM，来源由 MOTOR_FEEDBACK_MODE 选择
         float encoder_speed = 0.0f;        // 编码器机械速度，RPM，两种反馈模式下均更新，供对比
         /****角度制调试时观察 *****/
@@ -112,9 +114,11 @@ class Motor_c
         void Calibrate_Zero_Angle();
         void Calc_Speed();
         void Calc_Current(float motor_i_u , float motor_i_v);
+        void Calc_Current_Clarke(float motor_i_u, float motor_i_v);
+        void Calc_Current_Park(); // 观测器更新后选角，Park 与 PWM 共用本周期新角度
         void Calc_UV_Alpha_Beta();
         void Update_Sensorless_Observer(); // 每个 ADC 周期一次，使用上一周期输出电压
-        void Update_Rotor_Angle();
+        void Update_Rotor_Data();
         void Update_Debug_Angles(); // 主循环低频更新角度制显示，不参与控制
         void Foc_Step(float d, float q); // 复用本周期电流 Park 的角度索引与正余弦
         void Switch_To_Sensorless_ClosedLoop();
@@ -142,6 +146,7 @@ class Motor_c
         bool stop_state_reset_ = false; // 本次停机已完成清理；恢复控制输出后重新置 false
         bool sensorless_restart_pending_ = true;
         uint32_t sensorless_closedloop_tick_ = 0;
+        uint32_t smo_check_tick_ = 0; // 失锁滤波的 1 ms 调度时基
         bool smo_check_started_ = false;
         
         Motor_Control_Type last_control_type_ = control_type_null; // 检测进入或退出 IF

@@ -56,14 +56,14 @@ bool Foc_c::SMO_Is_Ready( float openloop_speed_e)
  *       应在无感闭环建立后按固定周期调用；滤波响应时间随调用周期变化。
  *       本函数只返回检测结果，不切换模式或停止 PWM。
  */
-bool Foc_c::SMO_Check_Lose()
+bool Foc_c::SMO_Check_Lose(bool record_fault)
 {
     smo_check_e_dq.d = low_pass_filter(smo_hat_e_dq.d, &smo_check_d_filter);
     smo_check_e_dq.q = low_pass_filter(smo_hat_e_dq.q, &smo_check_q_filter);
 
     const unsigned int reason = (fabsf(smo_check_e_dq.d) > 0.4f ? 1U : 0U)
         | (fabsf(smo_check_e_dq.q) < SMO_CHECK_READY_SPEED * PSI_F * 0.7f ? 2U : 0U);
-    if (reason != 0U)
+    if (reason != 0U && record_fault)
     {
         smo_lose_reason = reason;
         smo_lose_e_dq = smo_check_e_dq;

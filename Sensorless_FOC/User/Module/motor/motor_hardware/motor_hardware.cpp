@@ -74,11 +74,12 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
     // adc_offset 为电压零偏，V；换算为 A 后补偿对应相电流。
     i_1 -= instance->adc_offset.u / (R_SHUNT * OP_GAIN);
     i_2 -= instance->adc_offset.v / (R_SHUNT * OP_GAIN);
-    instance->Update_Rotor_Angle();
-    instance->Calc_Current(i_1,i_2);
-#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    instance->Update_Rotor_Data();
+    instance->Calc_Current_Clarke(i_1, i_2);
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS || SMO_DEBUG_ENABLE
     instance->Update_Sensorless_Observer();
 #endif
+    instance->Calc_Current_Park(); // 使用本周期 PLL 更新后的角度，随后 PWM 复用相同正余弦
     instance->Select_Ctrl_Type();
   }
 }
