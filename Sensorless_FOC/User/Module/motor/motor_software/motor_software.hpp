@@ -64,8 +64,7 @@ class Motor_c
         /****弧度制FOC实际使用 *****/
         float rotor_angle_mech = 0 ;       // 相对校准零点的机械角，rad，范围 [-π, π]
         float rotor_angle_mech_zero = 0 ;  //转子机械零点对应的角度 单位：弧度
-        float rotor_angle_elec = 0 ;       //转子电角度   单位：弧度
-        float encoder_theta_e = 0.0f;     // 编码器电角度，rad，[0, 2π)，ADC 周期更新
+        float rotor_angle_elec = 0 ;       // 编码器电角度，rad，回绕到 [0, 2π]，ADC 周期更新
         float sensorless_theta_error = 0.0f; // PLL减编码器的最短电角度差，rad，[-π, π]
         float rotor_speed = 0 ;            // 速度环反馈，RPM，来源由 MOTOR_FEEDBACK_MODE 选择
         float encoder_speed = 0.0f;        // 编码器机械速度，RPM，两种反馈模式下均更新，供对比

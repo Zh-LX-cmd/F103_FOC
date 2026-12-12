@@ -115,16 +115,9 @@ void Motor_c::Calibrate_Zero_Angle()
 void Motor_c::Update_Rotor_Data()
 {
     rotor_angle_mech = loop_fp32_constrain(mt6701_->encoder_angle - rotor_angle_mech_zero, -PI, PI); // 校准位置为 0，机械角范围 [-π, π]
-    rotor_angle_elec = rotor_angle_mech*POLE_PAIRS;                     //转子电角度 = 转子机械角度×极对数
-    encoder_theta_e = loop_fp32_constrain(rotor_angle_elec, 0.0f, 2.0f * PI);
+    rotor_angle_elec = loop_fp32_constrain(rotor_angle_mech * POLE_PAIRS, 0.0f, 2.0f * PI);
     // 本周期 PLL 更新前计算最短电角度差，正值表示 PLL 角度超前编码器。
-    sensorless_theta_error = loop_fp32_constrain(foc_->pll_hat_theta_e - encoder_theta_e, -PI, PI);
-
-    
-    controller_.context.position = deg2rad(ang_mech_target_deg); // 将目标角度转换为弧度制
-    // 独立力矩模式的 PID 电流目标；串级模式的电流目标由速度环生成。
-    controller_.context.torque_norm_d =  motor_i_dq_target.d / MAX_CURRENT;
-    controller_.context.torque_norm_q =  motor_i_dq_target.q / MAX_CURRENT;
+    sensorless_theta_error = loop_fp32_constrain(foc_->pll_hat_theta_e - rotor_angle_elec, -PI, PI);
 }
 
  
@@ -326,8 +319,7 @@ void Motor_c::Update_Control_Angle()
         angle = openloop_theta_e; // 显式 VF/IF 测试模式同样使用开环角度
     }
 #endif
-    // 先回绕到非负角度，避免负角度直接转整数时向零截断。
-    angle = loop_fp32_constrain(angle, 0.0f, 2.0f * PI);
+    // 编码器、开环与 PLL 角度均已在各自更新处回绕，无需再次处理。
     control_angle_index = rad_to_index(angle);
     park_sin_ = sin_table(control_angle_index);
     park_cos_ = cos_table(control_angle_index);
@@ -349,18 +341,22 @@ void Motor_c::Select_Ctrl_Type()
         Openloop_IF_Control();
         break;
     case control_type_position:
+        controller_.context.position = deg2rad(ang_mech_target_deg);
         Position_Control(controller_.context.position);
         break;
     case control_type_speed:
         Speed_Control(controller_.context.speed);
         break;
     case control_type_torque:
+        controller_.context.torque_norm_d = motor_i_dq_target.d * (1.0f / MAX_CURRENT);
+        controller_.context.torque_norm_q = motor_i_dq_target.q * (1.0f / MAX_CURRENT);
         Torque_Control(controller_.context.torque_norm_d, controller_.context.torque_norm_q);
         break;
     case control_type_speed_torque:
         Speed_Torque_Control(controller_.context.speed, controller_.context.max_torque_norm);
         break;
     case control_type_position_speed_torque:
+        controller_.context.position = deg2rad(ang_mech_target_deg);
         Position_Speed_Torque_Control(controller_.context.position, controller_.context.max_speed, controller_.context.max_torque_norm);
         break;
     case control_type_null:

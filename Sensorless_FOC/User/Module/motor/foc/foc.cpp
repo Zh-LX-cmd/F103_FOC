@@ -128,9 +128,6 @@ void Foc_c::SVPWM_Calc(float phi, float d, float q, float *d_u, float *d_v, floa
 void Foc_c::SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w)
 {
     PWM_Limit_Voltage(&d, &q, FOC_PWM_SVPWM);
-    sin_value = sin_phi;
-    cos_value = cos_phi;
-    u = v = w = 0.0f;
     // 六个非零电压矢量对应的上桥臂开关状态，1 表示上管导通。
     static const int switch_states[6][3] = {{1, 0, 0},   
                          {1, 1, 0}, 
@@ -145,28 +142,51 @@ void Foc_c::SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, fl
         alpha = d * cos_phi - q * sin_phi;
         beta  = d * sin_phi + q * cos_phi;
     */
-    arm_inv_park_f32(d, q, &alpha, &beta, sin_phi, cos_phi);
+    float alpha_local, beta_local;
+    arm_inv_park_f32(d, q, &alpha_local, &beta_local, sin_phi, cos_phi);
 
-    bool A = beta > 0;
-    bool B = fabsf(beta) > SQRT3 * fabsf(alpha);
-    bool C = alpha > 0;
+    const bool A = beta_local > 0.0f;
+    const bool B = fabsf(beta_local) > SQRT3 * fabsf(alpha_local);
+    const bool C = alpha_local > 0.0f;
 
-    int K = 4 * A + 2 * B + C;
-    sector = K_to_sector[K];  //扇区
+    const int K = 4 * A + 2 * B + C;
+    const int sector_local = K_to_sector[K];
 
     // 下标 0～6 对应 0°～360°，替代每周期四次固定扇区角的三角函数计算。
     static const float sin_sector[7] = {0.0f, 0.8660254037844386f, 0.8660254037844386f,
                                       0.0f, -0.8660254037844386f, -0.8660254037844386f, 0.0f};
     static const float cos_sector[7] = {1.0f, 0.5f, -0.5f, -1.0f, -0.5f, 0.5f, 1.0f};
     // t_m、t_n：所在扇区两个相邻非零矢量的作用时间 / PWM 周期。
-    t_m = sin_sector[sector] * alpha - cos_sector[sector] * beta;
-    t_n = beta * cos_sector[sector - 1] - alpha * sin_sector[sector - 1];
-    t_0 = 1 - t_m - t_n;  // 零矢量总作用时间 / PWM 周期，三者之和为 1
+    const float tm = sin_sector[sector_local] * alpha_local - cos_sector[sector_local] * beta_local;
+    const float tn = beta_local * cos_sector[sector_local - 1] - alpha_local * sin_sector[sector_local - 1];
+    const float t0 = 1.0f - tm - tn;
+    const float half_t0 = t0 * 0.5f; // 本次调用算一次，三相共用；下次调用会重新计算
 
     // 将零矢量时间均分给 000、111，得到各上桥臂导通时间比例。
-    *d_u = duty_u = t_m * switch_states[sector - 1][0] + t_n * switch_states[sector % 6][0] + t_0 / 2;
-    *d_v = duty_v = t_m * switch_states[sector - 1][1] + t_n * switch_states[sector % 6][1] + t_0 / 2;
-    *d_w = duty_w = t_m * switch_states[sector - 1][2] + t_n * switch_states[sector % 6][2] + t_0 / 2;
+    const int next_sector = sector_local % 6;
+    const float du = (switch_states[sector_local - 1][0] ? tm : 0.0f)
+                   + (switch_states[next_sector][0] ? tn : 0.0f) + half_t0;
+    const float dv = (switch_states[sector_local - 1][1] ? tm : 0.0f)
+                   + (switch_states[next_sector][1] ? tn : 0.0f) + half_t0;
+    const float dw = (switch_states[sector_local - 1][2] ? tm : 0.0f)
+                   + (switch_states[next_sector][2] ? tn : 0.0f) + half_t0;
+
+    // 计算完成后统一保存观察成员，避免输出指针写入干扰中间量复用。
+    sin_value = sin_phi;
+    cos_value = cos_phi;
+    alpha = alpha_local;
+    beta = beta_local;
+    sector = sector_local;
+    t_m = tm;
+    t_n = tn;
+    t_0 = t0;
+    u = v = w = 0.0f;
+    duty_u = du;
+    duty_v = dv;
+    duty_w = dw;
+    *d_u = du;
+    *d_v = dv;
+    *d_w = dw;
 
 }
 
