@@ -215,78 +215,6 @@ void Motor_c::Update_Sensorless_Observer()
     }
 }
 
-/**
- * @brief 开环切入
- */
-void Motor_c::Switch_To_Sensorless_ClosedLoop()
-{
-    // 初始化完成后才允许访问观测器并执行交接。
-    if (!IsReady()) return;
-
-    // 启动复位已完成。
-    if (!sensorless_restart_pending_               // 当前指令仍为 VF 或 IF 开环拖动。
-        && (controller_.context.type == control_type_openloop_vf|| controller_.context.type == control_type_openloop_If)        // 无感状态仍处于开环，尚未交接。
-        && foc_->sensorless_control_state == sensorless_control_state_openloop
-        && foc_->SMO_Is_Ready(openloop_speed_e))      // 开环指令速度已超过切换阈值，不代表已经检测到 PLL 锁定。
-    {
-        const uint32_t irq_mask = __get_PRIMASK();
-        __disable_irq(); // 仅满足交接条件时进入临界区，不在开环爬升期间反复屏蔽。
-        foc_->smo_hat_e_dq.d = 0;
-        foc_->smo_hat_e_dq.q = openloop_dir * SMO_CHECK_READY_SPEED * PSI_F;
-        foc_->pll_hat_theta_e = openloop_theta_e;
-        foc_->pll_hat_speed_e = openloop_speed_e;
-        foc_->pll_pid.integral = openloop_speed_e;                    //第一次估算时 估算速度等于开环速度等于积分值
-        rotor_speed = openloop_speed_e * (rad2rpm / POLE_PAIRS);
-        controller_.context.speed = openloop_dir * SENSORLESS_TARGET_SPEED_RPM; // 带方向的无感目标速度，RPM
-        sensorless_closedloop_tick_ = HAL_GetTick();
-        smo_check_tick_ = sensorless_closedloop_tick_;
-        smo_check_started_ = true;
-        foc_->sensorless_control_state = sensorless_control_state_closeloop;
-
-        controller_.context.type = control_type_speed_torque; // 切换到闭环后，默认使用速度-力矩模式
-        __set_PRIMASK(irq_mask);
-    }
-}
-
- 
-/**
- * @brief 无感闭环每 1 ms 更新失锁滤波，前 500 ms 只滤波，之后异常时撤掉 PWM 输出。
- * @note 使用 HAL 毫秒时基；退出闭环或停机时复位计时。
- *       主循环调用，内部按 HAL 时基限为每 1 ms 更新一次；主循环阻塞会延迟检测。
- */
-void Motor_c::Check_Smo_Lose()
-{
-    if (!IsReady()) return;
-    if (foc_->sensorless_control_state != sensorless_control_state_closeloop
-        || controller_.context.type == control_type_null)
-    {
-        smo_check_started_ = false;
-        return;
-    }
-
-    const uint32_t now = HAL_GetTick();
-    if (!smo_check_started_)
-    {
-        sensorless_closedloop_tick_ = now;
-        smo_check_tick_ = now;
-        smo_check_started_ = true;
-    }
-    if (now - smo_check_tick_ < 1U) return;
-    smo_check_tick_ = now;
-
-    // 等待期也持续建立滤波状态，但只有保护启用后才记录故障并停机。
-    const bool protection_enabled = now - sensorless_closedloop_tick_ > 500U;
-    const bool lost = foc_->SMO_Check_Lose(protection_enabled);
-    if (protection_enabled && lost)
-    {
-        // 避免控制中断在切换模式与清理状态之间再次写入运行占空比。
-        const uint32_t irq_mask = __get_PRIMASK();
-        __disable_irq();
-        controller_.context.type = control_type_null;
-        Motor_Disable();
-        __set_PRIMASK(irq_mask);
-    }
-}
 
 /**
  * @brief 按控制方式选择电角度，更新查表索引与 Park/逆 Park 共用的正余弦。
@@ -504,6 +432,7 @@ void Motor_c::Motor_Disable()
     Set_PWM_Duty(0.0f, 0.0f, 0.0f);
     if (stop_state_reset_) return; // 停机保持期间不再重复清理 PID 和开环变量。
 
+    smo_ready_started_ = false;
     park_sincos_valid_ = false;
     smo_check_started_ = false;
     motor_duty = {0.0f, 0.0f, 0.0f};
@@ -556,6 +485,7 @@ void Motor_c::Handle_Control_Mode_Change()
     const Motor_Control_Type type = controller_.context.type;
     if (type != last_control_type_)
     {
+        smo_ready_started_ = false; // 模式变化后重新累计交接就绪时间
         speed_loop_divider_ = 0U; // 切换模式后首个周期立即更新速度环
         if (type == control_type_openloop_If || last_control_type_ == control_type_openloop_If)   //清零电流的PID积分，IF模式和其他控制模式的累计应该不公用
         {
@@ -575,6 +505,102 @@ void Motor_c::Handle_Control_Mode_Change()
         last_control_type_ = type;
     }
 }
+
+
+/*************************************************************************写在主循环的函数*****************************************************************************************/
+
+/**
+ * @brief 开环达到配置的RPM门槛且观测器条件持续满足后，交接到无感闭环。
+ */
+void Motor_c::Switch_To_Sensorless_ClosedLoop()
+{
+    // 初始化完成后才允许访问观测器并执行交接。
+    if (!IsReady()) return;
+
+    // 仅在启动复位完成、VF/IF开环正在运行时累计就绪时间。
+    if (sensorless_restart_pending_
+        || (controller_.context.type != control_type_openloop_vf
+            && controller_.context.type != control_type_openloop_If)
+        || foc_->sensorless_control_state != sensorless_control_state_openloop)
+    {
+        smo_ready_started_ = false;
+        return;
+    }
+
+    // 主循环按1ms采样判断，避免调用速度改变滤波系数的实际作用。
+    const uint32_t now = HAL_GetTick();
+    if (now - smo_ready_check_tick_ < 1U) return;
+    smo_ready_check_tick_ = now;
+    if (!foc_->SMO_Is_Ready(openloop_speed_e))
+    {
+        smo_ready_started_ = false; // 任一条件不满足，重新累计
+        return;
+    }
+    if (!smo_ready_started_)
+    {
+        smo_ready_start_tick_ = now;
+        smo_ready_started_ = true;
+    }
+    if (now - smo_ready_start_tick_ < SMO_READY_HOLD_MS) return;
+
+    // 连续满足就绪条件后才屏蔽中断执行现有交接赋值。
+    {
+        const uint32_t irq_mask = __get_PRIMASK();
+        __disable_irq(); // 仅满足交接条件时进入临界区，不在开环爬升期间反复屏蔽。
+        // 延续已通过就绪检查的估计状态，给首拍速度环提供 PLL 速度反馈。
+        rotor_speed = foc_->pll_hat_speed_e * (rad2rpm / POLE_PAIRS);
+        controller_.context.speed = openloop_dir * SENSORLESS_TARGET_SPEED_RPM; // 带方向的闭环目标，机械RPM
+        sensorless_closedloop_tick_ = HAL_GetTick();
+        smo_check_tick_ = sensorless_closedloop_tick_;
+        smo_check_started_ = true;
+        foc_->sensorless_control_state = sensorless_control_state_closeloop;
+
+        controller_.context.type = control_type_speed_torque; // 切换到闭环后，默认使用速度-力矩模式
+        __set_PRIMASK(irq_mask);
+    }
+}
+
+ 
+/**
+ * @brief 无感闭环每 1 ms 更新失锁滤波，前 500 ms 只滤波，之后异常时撤掉 PWM 输出。
+ * @note 使用 HAL 毫秒时基；退出闭环或停机时复位计时。
+ *       主循环调用，内部按 HAL 时基限为每 1 ms 更新一次；主循环阻塞会延迟检测。
+ */
+void Motor_c::Check_Smo_Lose()
+{
+    if (!IsReady()) return;
+    if (foc_->sensorless_control_state != sensorless_control_state_closeloop
+        || controller_.context.type == control_type_null)
+    {
+        smo_check_started_ = false;
+        return;
+    }
+
+    const uint32_t now = HAL_GetTick();
+    if (!smo_check_started_)
+    {
+        sensorless_closedloop_tick_ = now;
+        smo_check_tick_ = now;
+        smo_check_started_ = true;
+    }
+    if (now - smo_check_tick_ < 1U) return;
+    smo_check_tick_ = now;
+
+    // 等待期也持续建立滤波状态，但只有保护启用后才记录故障并停机。
+    const bool protection_enabled = now - sensorless_closedloop_tick_ > 500U;
+    const bool lost = foc_->SMO_Check_Lose(protection_enabled);
+    if (protection_enabled && lost)
+    {
+        // 避免控制中断在切换模式与清理状态之间再次写入运行占空比。
+        const uint32_t irq_mask = __get_PRIMASK();
+        __disable_irq();
+        controller_.context.type = control_type_null;
+        Motor_Disable();
+        __set_PRIMASK(irq_mask);
+    }
+}
+
+
 
 
 extern "C" void Motor_Init(void)

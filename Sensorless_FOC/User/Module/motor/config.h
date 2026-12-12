@@ -22,11 +22,11 @@
 // 电机控制参数
 #define MOTOR_MAX_CURRENT 1.0f //软件限制的电机最大电流，安培A
 #define MOTOR_MAX_SPEED_RAD 200.0f // 软件限制的电机最大转速，弧度每秒
-#define SENSORLESS_TARGET_SPEED_RPM 950.0f // 无感闭环目标机械速度幅值，RPM，方向由 openloop_dir 决定
+#define SENSORLESS_TARGET_SPEED_RPM OPENLOOP_MAX_SPEED_RPM // 闭环目标与开环最高速度一致，机械RPM
 
 #define motor_default_position_deg 00.0f   // 目标机械角度，单位 °；不是校准零偏，按当前零点坐标系解释
 #define motor_default_speed_rpm 0.0f      //  默认机械速度
-#define motor_max_speed_rpm 800.0f        // 串级控制最大机械速度幅值，RPM
+#define motor_max_speed_rpm 1000.0f        // 串级控制最大机械速度幅值，RPM
 #define motor_max_torque_norm 0.7f        // 串级控制最大归一化 q 轴电流幅值，0～1
 
 
@@ -41,11 +41,19 @@
 //开环参数
 #define OPENLOOP_ACC_E (POLE_PAIRS * 100.0f)         // VF/IF 电角加速度，rad/s²
 #define MOTOR_ADC_DT (1.0f / motor_control_freq)     // ADC 控制周期，s
-#define OPENLOOP_MAX_SPEED_E (POLE_PAIRS * 70.0f)    // VF最大电角速度，不要太大，开环可能跟不上
-#define SMO_CHECK_READY_SPEED (POLE_PAIRS * 50.0f)   // SMO 检查是否准备好的电角速度，rad/s
+#define OPENLOOP_MAX_SPEED_RPM 950.0f // VF/IF最大开环机械速度幅值，RPM
+#define OPENLOOP_MAX_SPEED_E (OPENLOOP_MAX_SPEED_RPM * (2.0f * PI / 60.0f) * POLE_PAIRS) // 内部电角速度，rad/s
 #define OPENLOOP_VF_K 2.0f                           // VF控制的K常数
 #define OPENLOOP_IF_ACC 5.0f                         // IF电流爬升速率，A/s
 #define OPENLOOP_IF_IQ_MAX 0.5f                      // IF最大电流，A
+// 无感就绪 开环切闭环 判断参数：
+#define SMO_CHECK_READY_SPEED_RPM OPENLOOP_MAX_SPEED_RPM // 交接门槛与开环最高速度一致，机械RPM
+#define SMO_CHECK_READY_SPEED_E (SMO_CHECK_READY_SPEED_RPM * (2.0f * PI / 60.0f) * POLE_PAIRS) // 内部电角速度，rad/s
+#define SMO_READY_SPEED_ERROR_RPM 80.0f             // 估计速度与开环速度允许的绝对偏差，RPM
+#define SMO_READY_PLL_ERROR 0.50f                   // 滤波后的鉴相误差绝对值上限，无量纲
+#define SMO_READY_HOLD_MS 100U                      // 就绪条件连续满足时间，ms
+#define SMO_READY_FILTER_ALPHA 0.05f                // 就绪判断专用低通系数，每1ms更新
+
 
 
 #define SMO_K (MOTOR_MAX_SPEED_RAD * POLE_PAIRS * PSI_F) // 覆盖住最大的反电动势=最大转速*磁链常数

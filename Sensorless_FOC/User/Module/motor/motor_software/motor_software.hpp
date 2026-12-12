@@ -144,6 +144,9 @@ class Motor_c
         uint32_t speed_loop_divider_ = 0;
         bool stop_state_reset_ = false; // 本次停机已完成清理；恢复控制输出后重新置 false
         bool sensorless_restart_pending_ = true;
+        uint32_t smo_ready_check_tick_ = 0; // 交接就绪判断的1ms时基
+        uint32_t smo_ready_start_tick_ = 0; // 连续满足就绪条件的起始时刻
+        bool smo_ready_started_ = false;
         uint32_t sensorless_closedloop_tick_ = 0;
         uint32_t smo_check_tick_ = 0; // 失锁滤波的 1 ms 调度时基
         bool smo_check_started_ = false;

@@ -3,6 +3,7 @@
 
 #include "filter.h"
 #include "pid.hpp"
+#include "config.h"
 
 #define FOC_PWM_SPWM 0
 #define FOC_PWM_SVPWM 1
@@ -34,6 +35,20 @@ typedef struct
     float alpha;
     float beta;
 } AbAxis;
+
+// 每次交接就绪检查结束时更新，供 Ozone 查看未满足的条件。
+struct Smo_Ready_Check_t
+{
+    float openloop_rpm = 0.0f;
+    float estimated_rpm = 0.0f; // 滤波后的估计机械速度，RPM
+    float speed_error_rpm = 0.0f; // estimated_rpm - openloop_rpm，保留正负
+    float phase_error = 0.0f; // 先取绝对值再滤波的鉴相误差，无量纲
+    bool speed_ready = false; // 开环速度达到配置的RPM门槛
+    bool direction_ready = false; // 开环与估计速度同方向
+    bool speed_error_ready = false; // 速度偏差不超过80RPM
+    bool phase_error_ready = false; // 鉴相误差不超过门槛
+    bool ready = false; // 上述条件全部通过；持续时间由 Motor_c 单独判断
+};
 
 
 //无感控制状态机
@@ -97,6 +112,9 @@ class Foc_c
         unsigned int smo_lose_reason = 0U; // 停机原因：1=|Ed|过大，2=|Eq|不足，3=两者同时发生；重启清零
         DqAxis smo_lose_e_dq = {0.0f, 0.0f}; // 触发失锁时的滤波反电动势快照，V
         float smo_lose_speed_e = 0.0f; // 触发失锁时的 PLL 电角速度，rad/s
+        LowPassFilter_t smo_ready_speed_filter = {0.0f, 0.0f, SMO_READY_FILTER_ALPHA, false}; // 机械速度，RPM
+        Smo_Ready_Check_t smo_ready_check;
+        LowPassFilter_t smo_ready_error_filter = {0.0f, 0.0f, SMO_READY_FILTER_ALPHA, false}; // 鉴相误差先取绝对值再滤波
         LowPassFilter_t smo_check_d_filter = {0.0f, 0.0f, 0.005f, false};
         LowPassFilter_t smo_check_q_filter = {0.0f, 0.0f, 0.005f, false};
         LowPassFilter_t smo_e_alpha_filter = {0.0f, 0.0f, 0.33f, false}; // α 轴独立状态，电压单位 V
@@ -120,7 +138,7 @@ class Foc_c
         void SVPWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q, float *d_u, float *d_v, float *d_w);
         /**********滑膜观测器**********/
         void Smo_Var_Init();
-        bool SMO_Is_Ready(float openloop_speed_e);
+        bool SMO_Is_Ready(float openloop_speed_e); // 输入rad/s；主循环每1ms调用，只更新就绪判断滤波
         bool SMO_Check_Lose(bool record_fault = true); // 等待期仍滤波，但不记录为停机故障
         void Smo(AbAxis motor_i_ab , AbAxis motor_u_ab);
         /************PLL锁相环************/

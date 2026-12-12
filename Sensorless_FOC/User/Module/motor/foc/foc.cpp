@@ -43,9 +43,28 @@ Foc_c::~Foc_c()
 
 
 
-bool Foc_c::SMO_Is_Ready( float openloop_speed_e)
+/**
+ * @brief 每1ms更新交接就绪判断；不修改观测器和PLL的控制状态。
+ * @param openloop_speed_e 开环指令电角速度，rad/s；内部换算为机械RPM判断。
+ */
+bool Foc_c::SMO_Is_Ready(float openloop_speed_e)
 {
-    return fabsf(openloop_speed_e) > SMO_CHECK_READY_SPEED;
+    const float openloop_rpm = openloop_speed_e * (rad2rpm / POLE_PAIRS);
+    const float estimated_rpm = low_pass_filter(pll_hat_speed_e * (rad2rpm / POLE_PAIRS), &smo_ready_speed_filter);
+    const float phase_error = low_pass_filter(fabsf(pll_theta_err), &smo_ready_error_filter);
+    const float speed_error_rpm = estimated_rpm - openloop_rpm;
+    // 速度门槛、同方向、速度接近和鉴相误差小，必须同时满足。
+    // 门槛与开环上限相同时直接比较电角速度，避免往返换算RPM的舍入误差阻止交接。
+    const bool speed_ready = fabsf(openloop_speed_e) >= SMO_CHECK_READY_SPEED_E;
+    const bool direction_ready = openloop_rpm * estimated_rpm > 0.0f;
+    const bool speed_error_ready = fabsf(speed_error_rpm) <= SMO_READY_SPEED_ERROR_RPM;
+    const bool phase_error_ready = phase_error <= SMO_READY_PLL_ERROR;
+    const bool ready = speed_ready && direction_ready && speed_error_ready && phase_error_ready;
+
+    // 判断完成后统一保存，避免短路判断使某些观察项没有更新。
+    smo_ready_check = {openloop_rpm, estimated_rpm, speed_error_rpm, phase_error,
+                       speed_ready, direction_ready, speed_error_ready, phase_error_ready, ready};
+    return ready;
 }
 
 /**
@@ -62,7 +81,7 @@ bool Foc_c::SMO_Check_Lose(bool record_fault)
     smo_check_e_dq.q = low_pass_filter(smo_hat_e_dq.q, &smo_check_q_filter);
 
     const unsigned int reason = (fabsf(smo_check_e_dq.d) > 0.4f ? 1U : 0U)
-        | (fabsf(smo_check_e_dq.q) < SMO_CHECK_READY_SPEED * PSI_F * 0.7f ? 2U : 0U);
+        | (fabsf(smo_check_e_dq.q) < SMO_CHECK_READY_SPEED_E * PSI_F * 0.7f ? 2U : 0U);
     if (reason != 0U && record_fault)
     {
         smo_lose_reason = reason;
@@ -254,6 +273,9 @@ void Foc_c::PWM_Calc_SinCos(float sin_phi, float cos_phi, float d, float q,
 
 void Foc_c::Smo_Var_Init()
 {
+    smo_ready_check = {};
+    smo_ready_speed_filter = {0.0f, 0.0f, SMO_READY_FILTER_ALPHA, false};
+    smo_ready_error_filter = {0.0f, 0.0f, SMO_READY_FILTER_ALPHA, false};
     smo_lose_reason = 0U;
     smo_lose_e_dq = {0.0f, 0.0f};
     smo_lose_speed_e = 0.0f;
@@ -332,7 +354,7 @@ void Foc_c::Smo(AbAxis motor_i_ab , AbAxis motor_u_ab)
  *       ωe_est[k+1] = clip(I[k+1] + Kp × err[k], −ωmax, +ωmax)
  *       θe_est[k+1] = wrap(θe_est[k] + ωe_est[k+1] × Ts, 0, 2π)
  *       clip 表示上下限截断，wrap 表示按 2π 回绕到 [0, 2π)。
- *       开环交接时，应同步设置 pll_hat_theta_e、pll_hat_speed_e 和 pll_pid.integral。
+ *       开环交接时沿用通过就绪检查的 PLL 角度、速度和积分状态。
  */
 void Foc_c::PLL()
 {
