@@ -66,7 +66,7 @@ class Motor_c
         float rotor_angle_mech_zero = 0 ;  //转子机械零点对应的角度 单位：弧度
         float rotor_angle_elec = 0 ;       // 编码器电角度，rad，回绕到 [0, 2π]，ADC 周期更新
         float sensorless_theta_error = 0.0f; // PLL减编码器的最短电角度差，rad，[-π, π]
-        float rotor_speed = 0 ;            // 速度环反馈，RPM，来源由 MOTOR_FEEDBACK_MODE 选择
+        float rotor_speed = 0 ;            // 常规速度反馈，RPM，无感模式下为 PLL 估计转速
         float encoder_speed = 0.0f;        // 编码器机械速度，RPM，两种反馈模式下均更新，供对比
         /****角度制调试时观察 *****/
         float ang_mech_target_deg = 0 ;   //转子机械目标角度 
@@ -141,6 +141,11 @@ class Motor_c
     private:
         float Speed_Loop(float speed_rpm, float output_limit, PID_c &pid);
         void Speed_Torque_Control(float speed_rpm, float max_torque_norm, Cascade_PID_t &pid);
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+        void Apply_VF_Voltage_Handoff(float torque_norm);
+        DqAxis vf_voltage_offset_ = {0.0f, 0.0f}; // 积分限幅后需临时补足的归一化电压
+        uint32_t vf_voltage_handoff_steps_left_ = 0U;
+#endif
         uint32_t speed_loop_divider_ = 0;
         bool stop_state_reset_ = false; // 本次停机已完成清理；恢复控制输出后重新置 false
         bool sensorless_restart_pending_ = true;
@@ -151,7 +156,7 @@ class Motor_c
         uint32_t smo_check_tick_ = 0; // 失锁滤波的 1 ms 调度时基
         bool smo_check_started_ = false;
         
-        Motor_Control_Type last_control_type_ = control_type_null; // 检测进入或退出 IF
+        Motor_Control_Type last_control_type_ = control_type_null; // 上一拍执行的控制模式
         float park_sin_ = 0.0f;   // 供同角度反 Park 变换复用
         float park_cos_ = 1.0f;
         bool park_sincos_valid_ = false; // 首次电流计算前不能复用缓存

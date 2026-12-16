@@ -4,6 +4,8 @@
 #define MOTOR_FEEDBACK_ENCODER 0
 #define MOTOR_FEEDBACK_SENSORLESS 1
 #define SMO_DEBUG_ENABLE 1 // 有感时也运行 SMO＋PLL 供观察，不接管控制或执行失锁停机
+#define SENSORLESS_ENCODER_SPEED_TEST 1 // 无感双环对照：1 用编码器转速，0 用 PLL 转速
+#define SENSORLESS_ENCODER_ANGLE_TEST 0 // 无感双环对照：1 用编码器电角度，0 用 PLL 电角度
 // 修改此宏后重新编译；当前使用无感反馈。
 #ifndef MOTOR_FEEDBACK_MODE
 #define MOTOR_FEEDBACK_MODE MOTOR_FEEDBACK_SENSORLESS
@@ -21,7 +23,7 @@
 
 // 电机控制参数
 #define MOTOR_MAX_CURRENT 1.0f //软件限制的电机最大电流，安培A
-#define MOTOR_MAX_SPEED_RAD 200.0f // 软件限制的电机最大转速，弧度每秒
+#define MOTOR_MAX_SPEED_RAD 150.0f // 软件限制的电机最大转速，弧度每秒
 #define SENSORLESS_TARGET_SPEED_RPM OPENLOOP_MAX_SPEED_RPM // 闭环目标与开环最高速度一致，机械RPM
 
 #define motor_default_position_deg 00.0f   // 目标机械角度，单位 °；不是校准零偏，按当前零点坐标系解释
@@ -58,8 +60,8 @@
 
 #define SMO_K (MOTOR_MAX_SPEED_RAD * POLE_PAIRS * PSI_F) // 覆盖住最大的反电动势=最大转速*磁链常数
 #define SMO_SAT_A (MOTOR_MAX_CURRENT / 10.0f)        // 用1/10的最大电流   sat的线性区通常很小，设置为10%的最大电流
-#define SMO_PLL_KP 128.0f
-#define SMO_PLL_KI 30000.0f // 连续积分增益，配置 PID 时乘 MOTOR_ADC_DT
+#define SMO_PLL_KP 192.0f
+#define SMO_PLL_KI 18437.57f // 连续积分增益，配置 PID 时乘 MOTOR_ADC_DT
 #define SMO_PLL_OMEGA_MAX (MOTOR_MAX_SPEED_RAD * POLE_PAIRS) // 最大电角速度，rad/s
 
 

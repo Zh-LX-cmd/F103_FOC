@@ -349,11 +349,8 @@ void Foc_c::Smo(AbAxis motor_i_ab , AbAxis motor_u_ab)
  *       鉴相误差无量纲；估计速度接近实际速度时，小角度误差下有：
  *       err = −ed_est / (ωe_est × ψf + ε) ≈ sin(θe − θe_est) ≈ θe − θe_est
  *       本工程 PID 的 Ki 为离散系数，配置值 Ki_discrete = SMO_PLL_KI × Ts。
- *       下式 Ki 为连续积分增益（SMO_PLL_KI），实际 PID 内不再额外乘 Ts：
- *       I[k+1]      = clip(I[k] + Ki × Ts × err[k], −ωmax, +ωmax)
- *       ωe_est[k+1] = clip(I[k+1] + Kp × err[k], −ωmax, +ωmax)
- *       θe_est[k+1] = wrap(θe_est[k] + ωe_est[k+1] × Ts, 0, 2π)
- *       clip 表示上下限截断，wrap 表示按 2π 回绕到 [0, 2π)。
+ *       先用旧积分 I[k] 加本拍比例项推进角度，再累加积分。
+ *       pll_pid.output 保存推进角度的变化率，pll_hat_speed_e 输出更新后的积分速度。
  *       开环交接时沿用通过就绪检查的 PLL 角度、速度和积分状态。
  */
 void Foc_c::PLL()
@@ -374,16 +371,19 @@ void Foc_c::PLL_SinCos(float sin_theta, float cos_theta)
                  sin_theta,
                  cos_theta);
 
-    // err = -ed_hat / (omega_hat * psi_f + epsilon)，负号与当前 Park 定义配套。
-    pll_theta_err = -smo_hat_e_dq.d / (pll_hat_speed_e * PSI_F + 1e-6f); // 1e-6f是为了防止除以0
+    // 鉴相分母继续使用上一拍推进角度的变化率，与原鉴相结构一致。
+    pll_theta_err = -smo_hat_e_dq.d / (pll_pid.output * PSI_F + 1e-6f);
 
-    // PID 内部同时限制积分及输出，无需再手动 clamp；Kd 为 0，即 PI。
-    pll_hat_speed_e = pll_pid.calc(pll_theta_err, SMO_PLL_OMEGA_MAX);
-
-    //角度周期化到0到2pi之间
-    pll_hat_theta_e = loop_fp32_constrain(pll_hat_theta_e + pll_hat_speed_e * MOTOR_ADC_DT, 0.0f, 2.0f * PI);
+    pll_pid.p_term = pll_pid.config.Kp * pll_theta_err;
+    pll_pid.output = user_val_limit(pll_pid.integral + pll_pid.p_term, -SMO_PLL_OMEGA_MAX, SMO_PLL_OMEGA_MAX);
+    pll_hat_theta_e = loop_fp32_constrain(pll_hat_theta_e + pll_pid.output * MOTOR_ADC_DT, 0.0f, 2.0f * PI);
     if (pll_hat_theta_e >= 2.0f * PI)
         pll_hat_theta_e = 0.0f; // 现有循环限幅保留上端点，这里严格统一为 [0,2π)。
+
+    // Ki 已乘控制周期，积分速度供外部使用。
+    const float integral_limit = user_val_limit(pll_pid.config.integral_limit, 0.0f, SMO_PLL_OMEGA_MAX);
+    pll_pid.integral = user_val_limit(pll_pid.integral + pll_pid.config.Ki * pll_theta_err, -integral_limit, integral_limit);
+    pll_hat_speed_e = pll_pid.integral;
 }
 
 /* ---------------------------------------------------PLL锁相环函数------------------------------------------------------*/

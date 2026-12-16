@@ -123,7 +123,7 @@ class Foc_c
 
         /************PLL锁相环************/
         float pll_hat_theta_e = 0.0f;                            // PLL估计电角度
-        float pll_hat_speed_e = 0.0f;                            // PLL估计电角速度
+        float pll_hat_speed_e = 0.0f;                            // PLL 积分估计的电角速度，rad/s
         float pll_theta_err   = 0.0f;                            // PLL电角度误差
         PID_c pll_pid; // PLL 专用 PI：误差无量纲，输出和积分状态单位 rad/s
 

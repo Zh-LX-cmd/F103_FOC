@@ -16,6 +16,11 @@
 #include "filter.h"
 #include "../../dwt/dwt_timer.hpp"
 
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+static constexpr uint32_t vf_voltage_handoff_ms = 10U;
+static constexpr uint32_t vf_voltage_handoff_steps = (motor_control_freq * vf_voltage_handoff_ms + 999U) / 1000U;
+#endif
+
 /**
  * @brief 获取底盘控制类的唯一实例
  * @return 底盘控制类指针
@@ -149,7 +154,7 @@ void Motor_c::Calc_Speed()
     }
 
 #if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
-    // 编码器继续计算供对比，速度环仍使用 PLL 估计速度。
+    // 保留 PLL 估计转速，供无感控制和编码器转速对照。
     rotor_speed = sensorless_restart_pending_ ? 0.0f : foc_->pll_hat_speed_e * (rad2rpm / POLE_PAIRS);
 #else
     rotor_speed = encoder_speed;
@@ -231,7 +236,11 @@ void Motor_c::Update_Control_Angle()
         angle = openloop_theta_e;
         break;
     case sensorless_control_state_closeloop:
+#if SENSORLESS_ENCODER_ANGLE_TEST
+        angle = (controller_.context.type == control_type_speed_torque) ? rotor_angle_elec : foc_->pll_hat_theta_e;
+#else
         angle = foc_->pll_hat_theta_e;
+#endif
         break;
     case sensorless_control_state_null:
     case sensorless_control_state_d:
@@ -332,7 +341,15 @@ float Motor_c::Speed_Loop(float speed_rpm, float output_limit, PID_c &pid)
         speed_loop_divider_ = 0U;
     if (!update_speed)
         return user_val_limit(pid.output, -output_limit, output_limit);
-    return pid.calc(speed_rpm - rotor_speed, output_limit);
+    float feedback_speed = rotor_speed;
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS && SENSORLESS_ENCODER_SPEED_TEST
+    if (controller_.context.type == control_type_speed_torque
+        && foc_->sensorless_control_state == sensorless_control_state_closeloop)
+    {
+        feedback_speed = encoder_speed;
+    }
+#endif
+    return pid.calc(speed_rpm - feedback_speed, output_limit);
 }
 float Motor_c::Torque_D_Loop(float d)
 {
@@ -368,8 +385,48 @@ void Motor_c::Speed_Torque_Control(float speed_rpm, float max_torque_norm)
 {
     max_torque_norm = user_val_limit(max_torque_norm, 0.0f, 1.0f);
     const float torque_norm = Speed_Loop(speed_rpm, max_torque_norm);
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    if (vf_voltage_handoff_steps_left_ != 0U)
+    {
+        Apply_VF_Voltage_Handoff(torque_norm);
+        return;
+    }
+#endif
     Torque_Control(0.0f, torque_norm);
 }
+
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+static float Preload_Current_PI(PID_c &pid, float voltage)
+{
+    // P、D 已用本拍的电流误差更新，积分补足剩余的调制量。
+    const float integral_limit = user_val_limit(pid.config.integral_limit, 0.0f, motor_max_torque_norm);
+    pid.integral = user_val_limit(voltage - pid.p_term - pid.d_term, -integral_limit, integral_limit);
+    pid.output = user_val_limit(pid.p_term + pid.integral + pid.d_term, -motor_max_torque_norm, motor_max_torque_norm);
+    return pid.output;
+}
+
+void Motor_c::Apply_VF_Voltage_Handoff(float torque_norm)
+{
+    float d = Torque_D_Loop(0.0f);
+    float q = Torque_Q_Loop(torque_norm);
+    if (vf_voltage_handoff_steps_left_ == vf_voltage_handoff_steps)
+    {
+        // 用闭环首拍的 Park 角度将最后一拍 VF 的 αβ 电压换算成 dq。
+        DqAxis last_voltage;
+        arm_park_f32(foc_->alpha, foc_->beta, &last_voltage.d, &last_voltage.q, park_sin_, park_cos_);
+        d = Preload_Current_PI(controller_.pid_torque_d, last_voltage.d);
+        q = Preload_Current_PI(controller_.pid_torque_q, last_voltage.q);
+        vf_voltage_offset_ = {last_voltage.d - d, last_voltage.q - q};
+    }
+
+    // 逐步撤掉积分限幅留下的电压差，电流环持续更新。
+    const float weight = vf_voltage_handoff_steps_left_ * (1.0f / vf_voltage_handoff_steps);
+    --vf_voltage_handoff_steps_left_;
+    d = user_val_limit(d + weight * vf_voltage_offset_.d, -motor_max_torque_norm, motor_max_torque_norm);
+    q = user_val_limit(q + weight * vf_voltage_offset_.q, -motor_max_torque_norm, motor_max_torque_norm);
+    Foc_Step(d, q);
+}
+#endif
 
 // 复用双环结构，三环继续使用独立 PID 参数和积分状态。
 void Motor_c::Speed_Torque_Control(float speed_rpm, float max_torque_norm, Cascade_PID_t &pid)
@@ -441,6 +498,7 @@ void Motor_c::Motor_Disable()
     openloop_vf_output = 0.0f;
     openloop_iq_ref = 0.0f;
 #if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    vf_voltage_handoff_steps_left_ = 0U;
     foc_->sensorless_control_state = sensorless_control_state_openloop;
     sensorless_restart_pending_ = true; // 下次明确启动时一次性复位观测器，避免停机每周期计算 expf
     rotor_speed = 0.0f;
@@ -487,6 +545,12 @@ void Motor_c::Handle_Control_Mode_Change()
     {
         smo_ready_started_ = false; // 模式变化后重新累计交接就绪时间
         speed_loop_divider_ = 0U; // 切换模式后首个周期立即更新速度环
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+        const bool vf_handoff = last_control_type_ == control_type_openloop_vf
+                             && type == control_type_speed_torque
+                             && foc_->sensorless_control_state == sensorless_control_state_closeloop;
+        vf_voltage_handoff_steps_left_ = vf_handoff ? vf_voltage_handoff_steps : 0U;
+#endif
         if (type == control_type_openloop_If || last_control_type_ == control_type_openloop_If)   //清零电流的PID积分，IF模式和其他控制模式的累计应该不公用
         {
             controller_.pid_torque_d.init();
