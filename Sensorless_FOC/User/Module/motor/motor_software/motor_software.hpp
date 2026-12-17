@@ -68,6 +68,7 @@ class Motor_c
         float sensorless_theta_error = 0.0f; // PLL减编码器的最短电角度差，rad，[-π, π]
         float rotor_speed = 0 ;            // 常规速度反馈，RPM，无感模式下为 PLL 估计转速
         float encoder_speed = 0.0f;        // 编码器机械速度，RPM，两种反馈模式下均更新，供对比
+        float speed_ramp_rpm = 0.0f;       // 无感双环斜坡后的机械速度目标，RPM
         /****角度制调试时观察 *****/
         float ang_mech_target_deg = 0 ;   //转子机械目标角度 
         float ang_mech_deg = 0;           //转子机械角度，单位：°

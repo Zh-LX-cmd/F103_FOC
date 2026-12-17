@@ -77,7 +77,7 @@ void Motor_c::Motor_Init()
     // 保留原增益初值；积分限值单位跟随对应 PID 输出，calc 中还受本次输出上限约束。
     Set_Motor_PID(
         {1.5f, 0.0f, 20.0f, 0},
-        {0.001f, 0.00005f, 0.0f, 0.6},
+        {0.0008f, 0.00004f, 0.0f, 0.6},
         {1.2f, 0.01f, 0.0f, 0.5},
         {1.2f, 0.01f, 0.0f, 0.5});
     controller_.cascade_pid.pid_position.init(Cascade_PID_Config::position);
@@ -341,6 +341,15 @@ float Motor_c::Speed_Loop(float speed_rpm, float output_limit, PID_c &pid)
         speed_loop_divider_ = 0U;
     if (!update_speed)
         return user_val_limit(pid.output, -output_limit, output_limit);
+#if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
+    if (controller_.context.type == control_type_speed_torque
+        && foc_->sensorless_control_state == sensorless_control_state_closeloop)
+    {
+        const float speed_step = SENSORLESS_SPEED_RAMP_RPM_S / motor_speed_calc_freq;
+        speed_ramp_rpm = user_ramp(speed_ramp_rpm, speed_rpm, speed_step);
+        speed_rpm = speed_ramp_rpm;
+    }
+#endif
     float feedback_speed = rotor_speed;
 #if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS && SENSORLESS_ENCODER_SPEED_TEST
     if (controller_.context.type == control_type_speed_torque
@@ -497,6 +506,7 @@ void Motor_c::Motor_Disable()
     openloop_theta_e = 0.0f;
     openloop_vf_output = 0.0f;
     openloop_iq_ref = 0.0f;
+    speed_ramp_rpm = 0.0f;
 #if MOTOR_FEEDBACK_MODE == MOTOR_FEEDBACK_SENSORLESS
     vf_voltage_handoff_steps_left_ = 0U;
     foc_->sensorless_control_state = sensorless_control_state_openloop;
@@ -550,6 +560,12 @@ void Motor_c::Handle_Control_Mode_Change()
                              && type == control_type_speed_torque
                              && foc_->sensorless_control_state == sensorless_control_state_closeloop;
         vf_voltage_handoff_steps_left_ = vf_handoff ? vf_voltage_handoff_steps : 0U;
+        if (type == control_type_speed_torque)
+        {
+            // VF/IF 交接从开环指令速度起步，其余模式切入从当前反馈速度起步。
+            speed_ramp_rpm = (last_control_type_ == control_type_openloop_vf || last_control_type_ == control_type_openloop_If)
+                ? openloop_speed_e * (rad2rpm / POLE_PAIRS) : rotor_speed;
+        }
 #endif
         if (type == control_type_openloop_If || last_control_type_ == control_type_openloop_If)   //清零电流的PID积分，IF模式和其他控制模式的累计应该不公用
         {

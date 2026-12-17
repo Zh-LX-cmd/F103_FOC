@@ -81,7 +81,7 @@ bool Foc_c::SMO_Check_Lose(bool record_fault)
     smo_check_e_dq.q = low_pass_filter(smo_hat_e_dq.q, &smo_check_q_filter);
 
     const unsigned int reason = (fabsf(smo_check_e_dq.d) > 0.4f ? 1U : 0U)
-        | (fabsf(smo_check_e_dq.q) < SMO_CHECK_READY_SPEED_E * PSI_F * 0.7f ? 2U : 0U);
+        | (fabsf(smo_check_e_dq.q) < SMO_CHECK_LOSE_SPEED_E * PSI_F ? 2U : 0U);
     if (reason != 0U && record_fault)
     {
         smo_lose_reason = reason;

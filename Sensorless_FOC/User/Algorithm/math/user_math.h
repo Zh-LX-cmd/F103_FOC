@@ -55,6 +55,12 @@ static inline float user_val_limit(float val, float min, float max)
     return val;
 }
 
+// 每次最多改变 max_step（非负），到达目标时直接返回目标，避免越过目标。
+static inline float user_ramp(float current, float target, float max_step)
+{
+    return user_val_limit(target, current - max_step, current + max_step);
+}
+
 // 与原 SMO 工程相同：截断为整数后按 2048 回绕。推荐先将 angle 回绕到 [0,2π)。
 // angle 单位 rad，须有限且缩放后可由 int 表示；负角度采用向零截断，并非向下取整。
 static inline int rad_to_index(float angle)
