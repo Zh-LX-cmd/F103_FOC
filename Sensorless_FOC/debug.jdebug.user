@@ -1,31 +1,29 @@
 
 
-GraphedExpression="(((Motor_c::GetInstance::instance).controller_).context).type", DisplayFormat=DISPLAY_FORMAT_DEC, Color=#e56a6f, Show=0
-GraphedExpression="(Motor_c::GetInstance::instance).sensorless_theta_error", Color=#35792b, Show=0
-GraphedExpression="((Motor_c::GetInstance::instance).motor_i_dq).q", Color=#769dda, Show=0
-GraphedExpression="(((Motor_c::GetInstance::instance).controller_).pid_speed).output*2", Color=#b14f0d
-GraphedExpression="(Motor_c::GetInstance::instance).rotor_speed", Color=#b3c38e
-GraphedExpression="((Motor_c::GetInstance::instance).foc_)->pll_hat_speed_e*1.364185", Color=#ab7b05
-GraphedExpression="(((Motor_c::GetInstance::instance).controller_).context).speed", Color=#7fd3b7
-GraphedExpression="(Motor_c::GetInstance::instance).encoder_speed", Color=#50328f
-OpenDocument="startup_stm32f103xb.s", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/startup_stm32f103xb.s", Line=54
+GraphedExpression="(((Motor_c::GetInstance::instance).controller_).context).type", DisplayFormat=DISPLAY_FORMAT_DEC, Color=#e56a6f
+GraphedExpression="(Motor_c::GetInstance::instance).sensorless_theta_error", Color=#35792b
+GraphedExpression="(Motor_c::GetInstance::instance).rotor_speed", Color=#769dda
+GraphedExpression="(((Motor_c::GetInstance::instance).controller_).context).speed", Color=#b14f0d
+GraphedExpression="(Motor_c::GetInstance::instance).encoder_speed", Color=#b3c38e
+GraphedExpression="(((Motor_c::GetInstance::instance).foc_)->smo_check_e_dq).q", Color=#ab7b05
+OpenDocument="startup_stm32f103xb.s", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/startup_stm32f103xb.s", Line=55
 OpenDocument="cmsis_gcc.h", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/Drivers/CMSIS/Include/cmsis_gcc.h", Line=0
 OpenDocument="stm32f1xx_hal.c", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal.c", Line=372
-OpenDocument="main.c", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/Core/Src/main.c", Line=71
+OpenDocument="main.c", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/Core/Src/main.c", Line=72
 OpenDocument="dwt_timer.hpp", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/User/Module/dwt/dwt_timer.hpp", Line=0
 OpenDocument="motor_hardware.cpp", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/User/Module/motor/motor_hardware/motor_hardware.cpp", Line=27
 OpenDocument="motor_software.h", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/User/Module/motor/motor_software/motor_software.h", Line=0
 OpenDocument="motor_software.hpp", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/User/Module/motor/motor_software/motor_software.hpp", Line=0
 OpenDocument="motor_software.cpp", FilePath="D:/dev/FOC/F103_FOC/Sensorless_FOC/User/Module/motor/motor_software/motor_software.cpp", Line=3
 OpenToolbar="Debug", Floating=0, x=0, y=0
-OpenWindow="Registers 1", DockArea=RIGHT, x=0, y=1, w=306, h=112, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, FilteredItems=[], RefreshRate=1
-OpenWindow="Source Files", DockArea=LEFT, x=0, y=0, w=796, h=528, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Disassembly", DockArea=RIGHT, x=0, y=0, w=306, h=429, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=796, h=528, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Data Sampling", DockArea=BOTTOM, x=0, y=0, w=2560, h=750, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=0, UniformSampleSpacing=0
-OpenWindow="Timeline", DockArea=BOTTOM, x=0, y=0, w=2560, h=750, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="5 ms / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="109;342", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="2390;0", CodeGraphLegendShown=0, CodeGraphLegendPosition="2396;0"
+OpenWindow="Registers 1", DockArea=RIGHT, x=0, y=1, w=306, h=119, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, FilteredItems=[], RefreshRate=1
+OpenWindow="Source Files", DockArea=LEFT, x=0, y=0, w=796, h=524, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Disassembly", DockArea=RIGHT, x=0, y=0, w=306, h=418, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=796, h=524, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Data Sampling", DockArea=BOTTOM, x=0, y=0, w=2560, h=754, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=0, UniformSampleSpacing=0
+OpenWindow="Timeline", DockArea=BOTTOM, x=0, y=0, w=2560, h=754, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="100 ms / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="0;340", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="2390;0", CodeGraphLegendShown=0, CodeGraphLegendPosition="2396;0"
 SmartViewPlugin="", Page="", Toolbar="Hidden", Window="SmartView 1"
-TableHeader="Data Sampling Table", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";" (((Motor_c::GetInstance::instance).controller_).context).type";" (Motor_c::GetInstance::instance).sensorless_theta_error";" ((Motor_c::GetInstance::instance).motor_i_dq).q";" (((Motor_c::GetInstance::instance).controller_).pid_speed).output*2";" (Motor_c::GetInstance::instance).rotor_speed";" ((Motor_c::GetInstance::instance).foc_)->pll_hat_speed_e*1.364185";" (((Motor_c::GetInstance::instance).controller_).context).speed";" (Motor_c::GetInstance::instance).encoder_speed"], ColWidths=[100;100;100;100;100;100;100;100;100;100]
+TableHeader="Data Sampling Table", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";" (((Motor_c::GetInstance::instance).controller_).context).type";" (Motor_c::GetInstance::instance).sensorless_theta_error";" (Motor_c::GetInstance::instance).rotor_speed";" (((Motor_c::GetInstance::instance).controller_).context).speed";" (Motor_c::GetInstance::instance).encoder_speed";" (((Motor_c::GetInstance::instance).foc_)->smo_check_e_dq).q"], ColWidths=[100;100;100;100;100;100;100;100]
 TableHeader="Data Sampling Setup", SortCol="Expression", SortOrder="DESCENDING", VisibleCols=["Expression";"Type";"Value";"Min";"Max";"Average";"# Changes";"Min. Change";"Max. Change"], ColWidths=[1211;175;119;100;100;100;100;100;555]
 TableHeader="Source Files", SortCol="File", SortOrder="ASCENDING", VisibleCols=["File";"Status";"Size";"#Insts";"Path"], ColWidths=[263;100;100;100;716]
 TableHeader="Power Sampling", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";"Ch 0"], ColWidths=[100;100;100]
